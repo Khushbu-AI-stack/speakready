@@ -97,6 +97,13 @@ DIFFICULTY_PROMPTS = {
     "challenging": "Sharp, probing final-round / hiring-bar difficulty testing structured thinking, edge cases, and trade-offs under pressure.",
 }
 
+TOPIC_STYLE_PROMPTS = {
+    "concept_practical": "Mix of crystal-clear conceptual explanations ('how does X work and why?') and practical real-world usage/trade-off questions.",
+    "scenarios": "Real-world design scenarios, architecture trade-offs, and 'what would you choose if...' questions.",
+    "debugging": "Failure modes, edge cases, troubleshooting, and evaluation ('how would you detect and fix X?').",
+    "rapid_fire": "Crisp, high-frequency interview fundamentals answerable cleanly in 35–45 seconds each.",
+}
+
 CLI_BINARIES = {
     "agy": "agy",
     "claude": "claude",
@@ -907,33 +914,99 @@ Return strictly JSON:
                     return
 
                 count = max(1, min(12, int(body.get("count") or 8)))
+                mode = (body.get("mode") or "resume").strip().lower()
                 focus = (body.get("focus") or "balanced").strip()
                 difficulty = (body.get("difficulty") or "standard").strip()
                 persona = (body.get("persona") or "hiring_manager").strip()
                 target_role = (body.get("targetRole") or "").strip()[:300]
+                topic = (body.get("topic") or "").strip()[:300]
+                subtopics = (body.get("subtopics") or "").strip()[:4000]
+                topic_style = (body.get("topicStyle") or "concept_practical").strip()
+                link_resume = bool(body.get("linkResume", False))
                 target_seconds = max(30, min(180, int(body.get("targetSeconds") or 60)))
                 resume_summary = (body.get("resumeSummary") or "").strip()[:8000]
                 job_desc = (body.get("jobDescription") or "").strip()[:4000]
                 existing = body.get("existingQuestions") or []
                 avoid_block = "\n".join(f"- {str(q)[:160]}" for q in existing[:25])
 
-                if not resume_summary and not target_role and not job_desc:
-                    self._send_json(
-                        400,
-                        {"ok": False, "error": "Please upload/paste a resume or enter a target role first."},
-                    )
-                    return
-
-                persona_desc = PERSONA_PROMPTS.get(persona, PERSONA_PROMPTS["hiring_manager"])
-                focus_desc = FOCUS_PROMPTS.get(focus, FOCUS_PROMPTS["balanced"])
                 diff_desc = DIFFICULTY_PROMPTS.get(difficulty, DIFFICULTY_PROMPTS["standard"])
 
-                system_prompt = (
-                    f"You are {persona_desc}, conducting a spoken mock interview for the target role "
-                    f"'{target_role or 'specified in the job description'}'. Return strictly valid JSON only."
-                )
+                if mode == "topic":
+                    if not topic and not subtopics:
+                        self._send_json(
+                            400,
+                            {"ok": False, "error": "Please pick or type a topic (e.g., RAG, Docker, SQL) to drill."},
+                        )
+                        return
+                    style_desc = TOPIC_STYLE_PROMPTS.get(topic_style, TOPIC_STYLE_PROMPTS["concept_practical"])
+                    resume_note = (
+                        f'OPTIONAL CANDIDATE BACKGROUND (bridge 1–2 questions to this if natural; never invent facts):\n"""{resume_summary[:3000]}"""'
+                        if (link_resume and resume_summary)
+                        else "(Pure topic drill — do not assume specific past employers or resume projects.)"
+                    )
+                    system_prompt = (
+                        f"You are a senior technical interviewer running a focused spoken mock interview specifically on '{topic or 'the provided study topic'}'. "
+                        "Return strictly valid JSON only."
+                    )
+                    prompt = f"""Generate {count} brand-new, realistic spoken interview questions to drill a candidate specifically on this topic.
 
-                prompt = f"""Generate {count} brand-new, realistic spoken interview questions tailored to this specific candidate's resume, target role, and interviewer persona.
+TOPIC TO DRILL:
+\"\"\"{topic or 'See subtopics below'}\"\"\"
+
+SPECIFIC SUBTOPICS / STUDY NOTES:
+\"\"\"{subtopics or '(Cover the most important core concepts, trade-offs, and real-world failure modes for this topic.)'}\"\"\"
+
+QUESTION STYLE: {style_desc}
+DIFFICULTY: {diff_desc}
+TARGET ANSWER LENGTH: ~{target_seconds} seconds spoken.
+
+{resume_note}
+
+DO NOT repeat or closely paraphrase these already-seen questions:
+{avoid_block or '(none)'}
+
+RULES:
+- Every question MUST stay strictly focused on the requested topic and subtopics.
+- Keep questions natural to speak aloud (1–2 crisp sentences max).
+- Write `sample` answers in clear, natural, confident spoken English (~{max(70, int(target_seconds * 1.8))}–{max(100, int(target_seconds * 2.2))} words) that teach the right mental model clearly.
+- `cues` must be 3–4 short keyword chips (2–5 words each) the candidate can glance at near their webcam.
+- `concepts` must be 3–4 checkable key points, each with a short `label` and 4–6 lowercase `terms`.
+
+Return strictly a JSON object with this exact shape:
+{{
+  "packTitle": "Short descriptive title (e.g., RAG & Vector Search — Topic Drill)",
+  "questions": [
+    {{
+      "category": "Short 2-3 word subtopic",
+      "text": "The spoken interview question?",
+      "cues": ["Short cue 1", "Short cue 2", "Short cue 3", "Short cue 4"],
+      "structure": "1) Core idea -> 2) Practical example/trade-off -> 3) Failure mode or takeaway.",
+      "tip": "One practical speaking tip for this question.",
+      "sample": "A clear, natural spoken sample answer.",
+      "concepts": [
+        {{"label": "Key point 1", "terms": ["word1", "word2", "word3", "word4"]}}
+      ]
+    }}
+  ]
+}}
+"""
+                else:
+                    if not resume_summary and not target_role and not job_desc:
+                        self._send_json(
+                            400,
+                            {"ok": False, "error": "Please upload/paste a resume or enter a target role first."},
+                        )
+                        return
+
+                    persona_desc = PERSONA_PROMPTS.get(persona, PERSONA_PROMPTS["hiring_manager"])
+                    focus_desc = FOCUS_PROMPTS.get(focus, FOCUS_PROMPTS["balanced"])
+
+                    system_prompt = (
+                        f"You are {persona_desc}, conducting a spoken mock interview for the target role "
+                        f"'{target_role or 'specified in the job description'}'. Return strictly valid JSON only."
+                    )
+
+                    prompt = f"""Generate {count} brand-new, realistic spoken interview questions tailored to this specific candidate's resume, target role, and interviewer persona.
 
 CANDIDATE RESUME:
 \"\"\"{resume_summary or '(No resume provided — ask general questions for the target role.)'}\"\"\"
@@ -1004,7 +1077,7 @@ Return strictly a JSON object with this exact shape:
 
                 pack_title = (
                     (parsed.get("packTitle") if isinstance(parsed, dict) else "")
-                    or f"{target_role or 'Custom'} Mock ({len(normalized)} Qs)"
+                    or f"{topic or target_role or 'Custom'} Mock ({len(normalized)} Qs)"
                 ).strip()
                 self._send_json(200, {"ok": True, "packTitle": pack_title, "questions": normalized})
             except urllib.error.HTTPError as exc:

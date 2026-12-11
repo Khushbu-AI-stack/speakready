@@ -16,6 +16,8 @@
     targetRole: "",
     persona: "hiring_manager",
     jobDescription: "",
+    lastTopic: "",
+    lastSubtopics: "",
   };
 
   const defaultSettings = {
@@ -34,6 +36,7 @@
   let userProfile = loadUserProfile();
   let serverAiKeys = { agy: false, claude: false, kiro: false, gemini: false, openai: false };
   let lastHiringReportMd = "";
+  let activeBuilderMode = "resume"; // resume | topic
   let packs = deepClone(window.QUESTION_PACKS);
   mergeSavedAiPacks();
   mergeCustomQuestions();
@@ -85,6 +88,7 @@
     packSelect: document.getElementById("packSelect"),
     modeSelect: document.getElementById("modeSelect"),
     aiGenBtn: document.getElementById("aiGenBtn"),
+    topicDrillBtn: document.getElementById("topicDrillBtn"),
     addQuestionBtn: document.getElementById("addQuestionBtn"),
     historyBtn: document.getElementById("historyBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
@@ -94,6 +98,7 @@
     cameraPlaceholder: document.getElementById("cameraPlaceholder"),
     enableCameraBtn: document.getElementById("enableCameraBtn"),
     heroBuildMockBtn: document.getElementById("heroBuildMockBtn"),
+    heroTopicDrillBtn: document.getElementById("heroTopicDrillBtn"),
     countdownOverlay: document.getElementById("countdownOverlay"),
     countdownNumber: document.getElementById("countdownNumber"),
     skipPrepBtn: document.getElementById("skipPrepBtn"),
@@ -207,6 +212,15 @@
     historyList: document.getElementById("historyList"),
 
     aiGenModal: document.getElementById("aiGenModal"),
+    builderTabResume: document.getElementById("builderTabResume"),
+    builderTabTopic: document.getElementById("builderTabTopic"),
+    builderPanelResume: document.getElementById("builderPanelResume"),
+    builderPanelTopic: document.getElementById("builderPanelTopic"),
+    topicPresetChips: document.getElementById("topicPresetChips"),
+    aiTopicInput: document.getElementById("aiTopicInput"),
+    aiTopicStyle: document.getElementById("aiTopicStyle"),
+    aiTopicSubtopics: document.getElementById("aiTopicSubtopics"),
+    aiTopicLinkResume: document.getElementById("aiTopicLinkResume"),
     resumeFileInput: document.getElementById("resumeFileInput"),
     resumeUploadMeta: document.getElementById("resumeUploadMeta"),
     aiTargetRole: document.getElementById("aiTargetRole"),
@@ -1643,25 +1657,45 @@
     }
   }
 
-  function openAiGenModal(focusKeyInput = false) {
+  function setBuilderMode(mode = "resume") {
+    activeBuilderMode = mode === "topic" ? "topic" : "resume";
+    const isTopic = activeBuilderMode === "topic";
+    if (el.builderTabResume) el.builderTabResume.classList.toggle("active", !isTopic);
+    if (el.builderTabTopic) el.builderTabTopic.classList.toggle("active", isTopic);
+    if (el.builderPanelResume) el.builderPanelResume.classList.toggle("hidden", isTopic);
+    if (el.builderPanelTopic) el.builderPanelTopic.classList.toggle("hidden", !isTopic);
+    if (el.confirmAiGenBtn) {
+      el.confirmAiGenBtn.textContent = isTopic
+        ? "📚 Generate Topic Mock Interview"
+        : "✨ Generate Custom Mock Interview";
+    }
+    el.aiGenError.classList.add("hidden");
+  }
+
+  function openAiGenModal(focusKeyInput = false, mode = "resume") {
     el.aiGenProvider.value = settings.aiProvider || "agy";
     el.aiGenApiKey.value = settings.aiApiKey || "";
     el.aiResumeContext.value = userProfile.resumeSummary || "";
     el.aiTargetRole.value = userProfile.targetRole || "";
     el.aiPersona.value = userProfile.persona || "hiring_manager";
     el.aiJdContext.value = userProfile.jobDescription || "";
+    if (el.aiTopicInput) el.aiTopicInput.value = userProfile.lastTopic || "";
+    if (el.aiTopicSubtopics) el.aiTopicSubtopics.value = userProfile.lastSubtopics || "";
     if (userProfile.resumeFilename) {
       el.resumeUploadMeta.textContent = `Loaded resume: ${userProfile.resumeFilename}`;
       el.resumeUploadMeta.classList.remove("hidden");
     } else {
       el.resumeUploadMeta.classList.add("hidden");
     }
+    setBuilderMode(mode);
     el.aiGenError.classList.add("hidden");
     el.aiGenError.textContent = "";
     updateAiGenKeyStatus();
     el.aiGenModal.classList.remove("hidden");
     if (focusKeyInput && !CLI_PROVIDERS.has(el.aiGenProvider.value)) {
       setTimeout(() => el.aiGenApiKey.focus(), 60);
+    } else if (mode === "topic" && el.aiTopicInput) {
+      setTimeout(() => el.aiTopicInput.focus(), 60);
     }
   }
 
@@ -1846,9 +1880,19 @@
     userProfile.targetRole = el.aiTargetRole.value.trim();
     userProfile.persona = el.aiPersona.value || "hiring_manager";
     userProfile.jobDescription = el.aiJdContext.value.trim();
+    userProfile.lastTopic = el.aiTopicInput ? el.aiTopicInput.value.trim() : "";
+    userProfile.lastSubtopics = el.aiTopicSubtopics ? el.aiTopicSubtopics.value.trim() : "";
     persistUserProfile();
 
-    if (!userProfile.resumeSummary && !userProfile.targetRole && !userProfile.jobDescription) {
+    const isTopic = activeBuilderMode === "topic";
+    if (isTopic) {
+      if (!userProfile.lastTopic && !userProfile.lastSubtopics) {
+        el.aiGenError.textContent = "Pick a topic chip or type any topic you want to practice (e.g., RAG, Docker, SQL).";
+        el.aiGenError.classList.remove("hidden");
+        el.aiTopicInput?.focus();
+        return;
+      }
+    } else if (!userProfile.resumeSummary && !userProfile.targetRole && !userProfile.jobDescription) {
       el.aiGenError.textContent = "Please upload/paste your resume or enter a target job role first.";
       el.aiGenError.classList.remove("hidden");
       el.aiTargetRole.focus();
@@ -1866,16 +1910,21 @@
     const count = Number(el.aiGenCount.value) || 5;
     const focus = el.aiGenFocus.value || "balanced";
     const difficulty = el.aiGenDifficulty.value || "standard";
+    const topicStyle = el.aiTopicStyle ? el.aiTopicStyle.value : "concept_practical";
+    const linkResume = Boolean(el.aiTopicLinkResume && el.aiTopicLinkResume.checked);
 
     el.aiGenError.classList.add("hidden");
     el.confirmAiGenBtn.disabled = true;
-    el.confirmAiGenBtn.textContent = `✨ Building ${count} tailored questions...`;
+    el.confirmAiGenBtn.textContent = isTopic
+      ? `📚 Building ${count} ${userProfile.lastTopic || "topic"} questions...`
+      : `✨ Building ${count} tailored questions...`;
 
     try {
       const resp = await fetch("/api/ai-generate-questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mode: activeBuilderMode,
           provider,
           apiKey,
           baseUrl: settings.aiBaseUrl,
@@ -1884,7 +1933,11 @@
           focus,
           difficulty,
           persona: userProfile.persona,
-          targetRole: userProfile.targetRole,
+          targetRole: isTopic ? userProfile.lastTopic : userProfile.targetRole,
+          topic: userProfile.lastTopic,
+          subtopics: userProfile.lastSubtopics,
+          topicStyle,
+          linkResume,
           targetSeconds: settings.targetSeconds,
           resumeSummary: userProfile.resumeSummary,
           jobDescription: userProfile.jobDescription,
@@ -1901,10 +1954,12 @@
       const packId = `ai_pack_${Date.now()}`;
       const packObj = {
         id: packId,
-        name: `✨ ${data.packTitle} (${timeLabel})`,
-        description: `Tailored ${focus} mock for ${userProfile.targetRole || "your target role"} (${difficulty}).`,
-        targetRole: userProfile.targetRole,
-        persona: userProfile.persona,
+        name: `${isTopic ? "📚" : "✨"} ${data.packTitle} (${timeLabel})`,
+        description: isTopic
+          ? `Focused topic drill on ${userProfile.lastTopic || "custom topic"} (${difficulty}).`
+          : `Tailored ${focus} mock for ${userProfile.targetRole || "your target role"} (${difficulty}).`,
+        targetRole: isTopic ? `${userProfile.lastTopic} (Topic Drill)` : userProfile.targetRole,
+        persona: isTopic ? "technical" : userProfile.persona,
         isAiPack: true,
         questions: data.questions,
       };
@@ -1923,7 +1978,7 @@
       el.aiGenError.classList.remove("hidden");
     } finally {
       el.confirmAiGenBtn.disabled = false;
-      el.confirmAiGenBtn.textContent = "✨ Generate Custom Mock Interview";
+      setBuilderMode(activeBuilderMode);
     }
   }
 
@@ -2156,7 +2211,10 @@
   function wireEvents() {
     el.enableCameraBtn.addEventListener("click", enableCamera);
     if (el.heroBuildMockBtn) {
-      el.heroBuildMockBtn.addEventListener("click", () => openAiGenModal(false));
+      el.heroBuildMockBtn.addEventListener("click", () => openAiGenModal(false, "resume"));
+    }
+    if (el.heroTopicDrillBtn) {
+      el.heroTopicDrillBtn.addEventListener("click", () => openAiGenModal(false, "topic"));
     }
     el.recordBtn.addEventListener("click", handleRecordClick);
     el.rerecordBtn.addEventListener("click", handleRecordClick);
@@ -2262,8 +2320,28 @@
     el.saveSessionBtn.addEventListener("click", saveCurrentSession);
     el.deleteAiPackBtn.addEventListener("click", deleteCurrentAiPack);
 
-    // Universal Resume + Role Mock Builder Modal
-    el.aiGenBtn.addEventListener("click", () => openAiGenModal(false));
+    // Universal Resume + Topic Drill Builder Modal
+    el.aiGenBtn.addEventListener("click", () => openAiGenModal(false, "resume"));
+    if (el.topicDrillBtn) {
+      el.topicDrillBtn.addEventListener("click", () => openAiGenModal(false, "topic"));
+    }
+    if (el.builderTabResume) {
+      el.builderTabResume.addEventListener("click", () => setBuilderMode("resume"));
+    }
+    if (el.builderTabTopic) {
+      el.builderTabTopic.addEventListener("click", () => setBuilderMode("topic"));
+    }
+    if (el.topicPresetChips) {
+      el.topicPresetChips.querySelectorAll(".topic-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          el.topicPresetChips.querySelectorAll(".topic-chip").forEach((c) => c.classList.remove("selected"));
+          chip.classList.add("selected");
+          if (el.aiTopicInput) el.aiTopicInput.value = chip.dataset.topic || "";
+          if (el.aiTopicSubtopics) el.aiTopicSubtopics.value = chip.dataset.subtopics || "";
+          el.aiGenError.classList.add("hidden");
+        });
+      });
+    }
     el.aiGenProvider.addEventListener("change", updateAiGenKeyStatus);
     el.aiGenApiKey.addEventListener("input", updateAiGenKeyStatus);
     if (el.resumeFileInput) {

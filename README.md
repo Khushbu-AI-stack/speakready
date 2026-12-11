@@ -32,7 +32,9 @@ That's it! `setup.sh` checks Python 3.9+ and `pdftotext`, auto-detects any insta
 1. **Upload Any Resume (`.pdf`, `.txt`, `.md`) + Any Target Role**
    - Extracts selectable resume text locally via `pdftotext` (no external upload).
    - Pick an **Interviewer Persona** (*Hiring Manager*, *Strict Technical Deep-Diver*, *Recruiter Screen*, *Startup Founder*) and **Focus** (*Balanced Mix*, *Resume Defense / Anti-Blank-Out*, *Technical Deep-Dive*, *System/Case Design*, *Behavioral STAR*).
-2. **Pre-Interview Resume-vs-Role Gap Analysis**
+2. **Topic Drill Mode (No Resume Needed)**
+   - Just learned a new topic like **RAG**, **LangGraph**, **Docker**, **SQL**, or **System Design**? Click **📚 Topic Drill**, pick a quick preset chip or paste your study notes, choose a style (*Concept + Practical*, *Design Scenarios*, *Debugging & Failure Modes*, *Rapid-Fire*), and practice spoken answers immediately.
+3. **Pre-Interview Resume-vs-Role Gap Analysis**
    - Before you record, see your **Strong Matches**, **Likely Interview Grill Areas** (resume bullets interviewers will probe), **Gaps to Brush Up**, and a tailored prep strategy.
 3. **Camera, Voice & Live Transcript Stage**
    - Eye-level webcam cues, prep countdown, 45/60/90s pace bar, live speech-to-text captions, and natural macOS voice TTS (`say` + `afconvert`) with browser fallback.

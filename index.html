@@ -37,7 +37,10 @@
 
         <div class="header-actions">
           <button id="aiGenBtn" class="btn btn-ai" title="Upload any resume, type your target role, and build a custom AI mock interview">
-            ✨ Build Mock From Resume
+            ✨ Resume Mock
+          </button>
+          <button id="topicDrillBtn" class="btn btn-secondary" title="Practice a focused mock interview on any single topic (e.g., RAG, Docker, SQL)">
+            📚 Topic Drill
           </button>
           <button id="addQuestionBtn" class="btn btn-ghost" title="Add your own practice question">
             + Add Question
@@ -82,7 +85,10 @@
                     Turn On Camera &amp; Mic
                   </button>
                   <button id="heroBuildMockBtn" class="btn btn-ai btn-lg">
-                    ✨ Upload Resume &amp; Start
+                    📄 Mock From Resume
+                  </button>
+                  <button id="heroTopicDrillBtn" class="btn btn-secondary btn-lg">
+                    📚 Practice a Topic
                   </button>
                 </div>
                 <p class="micro-note">
@@ -523,66 +529,74 @@
     </div>
   </div>
 
-  <!-- Universal Resume + Target Role Mock Builder Modal -->
+  <!-- Universal Resume + Topic Drill Mock Builder Modal -->
   <div id="aiGenModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="aiGenTitle">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h3 id="aiGenTitle">✨ Build Custom Mock Interview From Any Resume</h3>
+        <h3 id="aiGenTitle">✨ Build Your Custom AI Mock Interview</h3>
         <button class="icon-close" data-close="aiGenModal">✕</button>
       </div>
       <div class="modal-body">
-        <!-- Step 1: Resume Upload -->
-        <div class="resume-upload-box">
-          <div class="resume-upload-head">
-            <div>
-              <strong>1. Upload Your Resume (.pdf, .txt, or .md)</strong>
-              <p class="micro-note" style="margin:2px 0 0;">Extracted locally on your computer. Or paste your resume text below.</p>
+        <!-- Mode Switcher Tabs -->
+        <div class="builder-tabs" role="tablist">
+          <button type="button" class="builder-tab active" id="builderTabResume" data-builder-mode="resume">
+            📄 Resume + Target Role
+          </button>
+          <button type="button" class="builder-tab" id="builderTabTopic" data-builder-mode="topic">
+            📚 Topic Drill (No Resume Needed)
+          </button>
+        </div>
+
+        <!-- PANEL A: Resume + Target Role -->
+        <div id="builderPanelResume">
+          <div class="resume-upload-box">
+            <div class="resume-upload-head">
+              <div>
+                <strong>1. Upload Your Resume (.pdf, .txt, or .md)</strong>
+                <p class="micro-note" style="margin:2px 0 0;">Extracted locally on your computer. Or paste your resume text below.</p>
+              </div>
+              <label class="btn btn-secondary btn-sm upload-trigger" for="resumeFileInput">
+                📄 Upload Resume
+              </label>
+              <input type="file" id="resumeFileInput" accept=".pdf,.txt,.md,.markdown" class="hidden" />
             </div>
-            <label class="btn btn-secondary btn-sm upload-trigger" for="resumeFileInput">
-              📄 Upload Resume
-            </label>
-            <input type="file" id="resumeFileInput" accept=".pdf,.txt,.md,.markdown" class="hidden" />
+            <div id="resumeUploadMeta" class="resume-upload-meta hidden"></div>
+            <textarea
+              id="aiResumeContext"
+              rows="4"
+              placeholder="Upload a PDF/TXT resume above, or paste your resume summary/bullets here..."
+            ></textarea>
           </div>
-          <div id="resumeUploadMeta" class="resume-upload-meta hidden"></div>
-          <textarea
-            id="aiResumeContext"
-            rows="4"
-            placeholder="Upload a PDF/TXT resume above, or paste your resume summary/bullets here..."
-          ></textarea>
-        </div>
 
-        <!-- Step 2: Target Job & Persona -->
-        <div class="form-grid-2" style="margin-top:12px;">
+          <div class="form-grid-2" style="margin-top:12px;">
+            <div class="form-row">
+              <label for="aiTargetRole">2. Target Job Role *</label>
+              <input
+                type="text"
+                id="aiTargetRole"
+                placeholder="e.g., AI Evaluation Engineer, Python Backend Engineer, APM..."
+              />
+            </div>
+            <div class="form-row">
+              <label for="aiPersona">Interviewer Persona</label>
+              <select id="aiPersona">
+                <option value="hiring_manager" selected>Hiring Manager (Balanced Depth &amp; Fit)</option>
+                <option value="technical">Strict Technical Deep-Diver</option>
+                <option value="recruiter">Recruiter Screen (Concise &amp; High-Level)</option>
+                <option value="founder">Startup Founder (Ownership &amp; Ambiguity)</option>
+              </select>
+            </div>
+          </div>
+
           <div class="form-row">
-            <label for="aiTargetRole">2. Target Job Role *</label>
-            <input
-              type="text"
-              id="aiTargetRole"
-              placeholder="e.g., AI Evaluation Engineer, Python Backend Engineer, APM..."
-            />
+            <label for="aiJdContext">Job Description / Extra Focus (optional)</label>
+            <textarea
+              id="aiJdContext"
+              rows="2"
+              placeholder="Optional: paste the job description or company notes for laser-targeted questions..."
+            ></textarea>
           </div>
-          <div class="form-row">
-            <label for="aiPersona">Interviewer Persona</label>
-            <select id="aiPersona">
-              <option value="hiring_manager" selected>Hiring Manager (Balanced Depth &amp; Fit)</option>
-              <option value="technical">Strict Technical Deep-Diver</option>
-              <option value="recruiter">Recruiter Screen (Concise &amp; High-Level)</option>
-              <option value="founder">Startup Founder (Ownership &amp; Ambiguity)</option>
-            </select>
-          </div>
-        </div>
 
-        <div class="form-row">
-          <label for="aiJdContext">Job Description / Extra Focus (optional)</label>
-          <textarea
-            id="aiJdContext"
-            rows="2"
-            placeholder="Optional: paste the job description or company notes for laser-targeted questions..."
-          ></textarea>
-        </div>
-
-        <!-- Step 3: Focus, Count, Difficulty -->
-        <div class="form-grid-3">
           <div class="form-row">
             <label for="aiGenFocus">Interview Focus</label>
             <select id="aiGenFocus">
@@ -593,6 +607,71 @@
               <option value="behavioral">Behavioral (STAR &amp; Ownership)</option>
             </select>
           </div>
+
+          <div class="gap-action-row">
+            <button type="button" id="analyzeGapBtn" class="btn btn-secondary btn-sm">
+              🔍 Analyze Resume vs. Target Role (Gap &amp; Grill Areas)
+            </button>
+            <span class="micro-note">See what interviewers will probe before starting the mock.</span>
+          </div>
+          <div id="gapAnalysisResult" class="gap-card hidden"></div>
+        </div>
+
+        <!-- PANEL B: Topic Drill -->
+        <div id="builderPanelTopic" class="hidden">
+          <div class="topic-presets-wrap">
+            <label class="micro-note" style="display:block; margin-bottom:6px; color:#cbd5e1;">
+              Quick-pick a topic (or type any topic you just studied below):
+            </label>
+            <div id="topicPresetChips" class="topic-chip-row">
+              <button type="button" class="topic-chip" data-topic="RAG (Retrieval-Augmented Generation)" data-subtopics="Chunking strategies, embeddings, vector databases (FAISS/Chroma), top-k retrieval, hybrid search & reranking, prompt grounding, and RAG evaluation (faithfulness, context recall, hallucination).">RAG &amp; Vector Search</button>
+              <button type="button" class="topic-chip" data-topic="LLM Evaluation & Rubrics" data-subtopics="Binary vs weighted rubrics, inter-annotator agreement, LLM-as-a-Judge vs programmatic verifiers, SFT vs RLHF vs RLVR, rejection sampling, and reward-hacking detection.">LLM Eval &amp; Rubrics</button>
+              <button type="button" class="topic-chip" data-topic="AI Agents & Multi-Turn Tool Calling" data-subtopics="Tool schemas, multi-turn state tracking, error recovery, task switching, infeasible requests, error taxonomies, golden trajectories, and prompt injection safety.">AI Agents &amp; Tool Use</button>
+              <button type="button" class="topic-chip" data-topic="Docker & SWE-bench Environments" data-subtopics="Reproducible containers, pinned dependencies, multi-arch Docker Buildx (amd64/arm64), offline --network none verification, fail-to-pass vs pass-to-pass tests.">Docker &amp; SWE-bench</button>
+              <button type="button" class="topic-chip" data-topic="Python Backend & APIs" data-subtopics="FastAPI/Flask, async vs sync, pytest fixtures & mocking, error handling, debugging, clean modular design, and performance bottlenecks.">Python &amp; APIs</button>
+              <button type="button" class="topic-chip" data-topic="SQL & Relational Databases" data-subtopics="Joins, window functions, indexing, query optimization, transactions/ACID, schema normalization vs denormalization, and debugging slow queries.">SQL &amp; Databases</button>
+              <button type="button" class="topic-chip" data-topic="System Design Basics" data-subtopics="Requirements & scale estimation, API design, caching, queues, rate limiting, reliability/retries, monitoring, and trade-offs.">System Design</button>
+              <button type="button" class="topic-chip" data-topic="Product Sense & Metrics" data-subtopics="North-star metrics, funnel drop-off debugging, PRD & acceptance criteria, prioritization trade-offs, and A/B testing basics.">Product &amp; Metrics</button>
+            </div>
+          </div>
+
+          <div class="form-grid-2" style="margin-top:12px;">
+            <div class="form-row">
+              <label for="aiTopicInput">Topic to Practice *</label>
+              <input
+                type="text"
+                id="aiTopicInput"
+                placeholder="e.g., RAG, LangGraph, LoRA Fine-Tuning, Pytest, SQL..."
+              />
+            </div>
+            <div class="form-row">
+              <label for="aiTopicStyle">Question Style</label>
+              <select id="aiTopicStyle">
+                <option value="concept_practical" selected>Concept + Practical Mix</option>
+                <option value="scenarios">Design Scenarios &amp; Trade-Offs</option>
+                <option value="debugging">Debugging &amp; Failure Modes</option>
+                <option value="rapid_fire">Rapid-Fire Fundamentals (35–45s)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="aiTopicSubtopics">Subtopics / Study Notes (optional)</label>
+            <textarea
+              id="aiTopicSubtopics"
+              rows="3"
+              placeholder="Optional: list specific subtopics or paste notes you just studied so questions test exactly what you learned..."
+            ></textarea>
+          </div>
+
+          <label class="inline-toggle" style="margin-bottom:8px;">
+            <input type="checkbox" id="aiTopicLinkResume" />
+            <span>Bridge 1–2 questions to my uploaded resume (if loaded)</span>
+          </label>
+        </div>
+
+        <!-- Shared Count & Difficulty -->
+        <div class="form-grid-2" style="margin-top:8px;">
           <div class="form-row">
             <label for="aiGenCount">Questions</label>
             <select id="aiGenCount">
@@ -605,21 +684,12 @@
           <div class="form-row">
             <label for="aiGenDifficulty">Difficulty</label>
             <select id="aiGenDifficulty">
-              <option value="warmup">Friendly / Warm-Up</option>
-              <option value="standard" selected>Realistic Hiring Bar</option>
-              <option value="challenging">Tough / Final Round</option>
+              <option value="warmup">Beginner / Just Learned</option>
+              <option value="standard" selected>Realistic Interview Bar</option>
+              <option value="challenging">Deep-Dive / Tough Probing</option>
             </select>
           </div>
         </div>
-
-        <!-- Pre-Interview Gap Analysis Card -->
-        <div class="gap-action-row">
-          <button type="button" id="analyzeGapBtn" class="btn btn-secondary btn-sm">
-            🔍 Analyze Resume vs. Target Role (Gap &amp; Grill Areas)
-          </button>
-          <span class="micro-note">See what interviewers will probe before starting the mock.</span>
-        </div>
-        <div id="gapAnalysisResult" class="gap-card hidden"></div>
 
         <!-- AI Provider Bar -->
         <div id="aiGenKeyBox" class="ai-key-box" style="margin-top:12px;">

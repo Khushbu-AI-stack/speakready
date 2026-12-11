@@ -216,6 +216,53 @@ class SpeakReadyServerTests(unittest.TestCase):
         self.assertTrue(body["ok"])
         self.assertEqual(body["report"]["verdict"], "Hire")
 
+    def test_topic_drill_generation_and_validation(self):
+        # Missing topic should return 400
+        with patch.object(server, "ensure_provider_ready", return_value=None):
+            status, body = self._post(
+                "/api/ai-generate-questions",
+                {"provider": "agy", "mode": "topic", "topic": "", "subtopics": ""},
+            )
+        self.assertEqual(status, 400)
+        self.assertFalse(body["ok"])
+
+        # Valid RAG topic drill
+        fake_json = json.dumps(
+            {
+                "packTitle": "RAG & Vector Search — Topic Drill",
+                "questions": [
+                    {
+                        "category": "Chunking",
+                        "text": "How does chunk size affect retrieval recall and answer faithfulness in a RAG pipeline?",
+                        "cues": ["Small vs large chunks", "Context overlap", "Recall vs noise", "Eval metrics"],
+                        "structure": "1) Trade-off -> 2) Concrete example -> 3) How to evaluate",
+                        "tip": "Keep the small-vs-large trade-off crisp.",
+                        "sample": "Smaller chunks improve precision but can split context, while larger chunks preserve context at the cost of noisy retrieval.",
+                        "concepts": [{"label": "Chunking trade-off", "terms": ["chunk", "recall", "context", "overlap"]}],
+                    }
+                ],
+            }
+        )
+        with patch.object(server, "ensure_provider_ready", return_value=None), patch.object(
+            server, "call_llm", return_value=fake_json
+        ) as mock_llm:
+            status, body = self._post(
+                "/api/ai-generate-questions",
+                {
+                    "provider": "agy",
+                    "mode": "topic",
+                    "topic": "RAG (Retrieval-Augmented Generation)",
+                    "subtopics": "chunking, embeddings, FAISS, faithfulness",
+                    "topicStyle": "debugging",
+                    "count": 1,
+                },
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["packTitle"], "RAG & Vector Search — Topic Drill")
+        self.assertEqual(len(body["questions"]), 1)
+        self.assertIn("RAG (Retrieval-Augmented Generation)", mock_llm.call_args[0][2])
+
 
 if __name__ == "__main__":
     unittest.main()
