@@ -221,7 +221,11 @@
     aiTopicInput: document.getElementById("aiTopicInput"),
     aiTopicStyle: document.getElementById("aiTopicStyle"),
     aiTopicSubtopics: document.getElementById("aiTopicSubtopics"),
+    studyDocFileInput: document.getElementById("studyDocFileInput"),
+    studyDocMeta: document.getElementById("studyDocMeta"),
+    aiTopicStrictDoc: document.getElementById("aiTopicStrictDoc"),
     aiTopicLinkResume: document.getElementById("aiTopicLinkResume"),
+    aiIncludeIntro: document.getElementById("aiIncludeIntro"),
     resumeFileInput: document.getElementById("resumeFileInput"),
     resumeUploadMeta: document.getElementById("resumeUploadMeta"),
     aiTargetRole: document.getElementById("aiTargetRole"),
@@ -1794,6 +1798,58 @@
     }
   }
 
+  async function handleStudyDocUpload(file) {
+    if (!file) return;
+    el.aiGenError.classList.add("hidden");
+    if (el.studyDocMeta) {
+      el.studyDocMeta.textContent = `Reading ${file.name}...`;
+      el.studyDocMeta.classList.remove("hidden");
+    }
+    try {
+      let data;
+      if (isStaticMode && window.SpeakReadyBrowserEngine) {
+        data = await window.SpeakReadyBrowserEngine.parseResumeInBrowser(file);
+      } else {
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const raw = String(reader.result || "");
+            resolve(raw.includes(",") ? raw.split(",", 2)[1] : raw);
+          };
+          reader.onerror = () => reject(new Error("Could not read file."));
+          reader.readAsDataURL(file);
+        });
+        data = await apiPostJson("/api/parse-resume", {
+          filename: file.name,
+          contentBase64: base64,
+        });
+      }
+      if (!data.ok || !data.text) {
+        throw new Error(data.error || "Could not extract text from study document.");
+      }
+      if (el.aiTopicSubtopics) el.aiTopicSubtopics.value = data.text;
+      if (el.aiTopicInput && !el.aiTopicInput.value.trim()) {
+        const cleanTitle = data.filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+        el.aiTopicInput.value = cleanTitle || "Uploaded Study Document";
+      }
+      if (el.aiTopicStrictDoc) el.aiTopicStrictDoc.checked = true;
+      userProfile.lastTopic = el.aiTopicInput ? el.aiTopicInput.value.trim() : userProfile.lastTopic;
+      userProfile.lastSubtopics = data.text;
+      persistUserProfile();
+      if (el.studyDocMeta) {
+        el.studyDocMeta.textContent = `✓ Loaded ${data.wordCount} words from ${data.filename} (strict doc mode enabled)`;
+        el.studyDocMeta.classList.remove("hidden");
+      }
+      showToast(`Study doc loaded (${data.wordCount} words)! Questions will be based strictly on it.`);
+    } catch (err) {
+      if (el.studyDocMeta) el.studyDocMeta.classList.add("hidden");
+      el.aiGenError.textContent = err.message || "Could not parse study document.";
+      el.aiGenError.classList.remove("hidden");
+    } finally {
+      if (el.studyDocFileInput) el.studyDocFileInput.value = "";
+    }
+  }
+
   function renderGapAnalysisCard(analysis) {
     const mkList = (title, items) => {
       if (!items || !items.length) return "";
@@ -1963,6 +2019,8 @@
     const difficulty = el.aiGenDifficulty.value || "standard";
     const topicStyle = el.aiTopicStyle ? el.aiTopicStyle.value : "concept_practical";
     const linkResume = Boolean(el.aiTopicLinkResume && el.aiTopicLinkResume.checked);
+    const strictStudyDoc = Boolean(el.aiTopicStrictDoc && el.aiTopicStrictDoc.checked);
+    const includeIntro = el.aiIncludeIntro ? Boolean(el.aiIncludeIntro.checked) : true;
 
     el.aiGenError.classList.add("hidden");
     el.confirmAiGenBtn.disabled = true;
@@ -1987,6 +2045,8 @@
         subtopics: userProfile.lastSubtopics,
         topicStyle,
         linkResume,
+        strictStudyDoc,
+        includeIntro,
         targetSeconds: settings.targetSeconds,
         resumeSummary: userProfile.resumeSummary,
         jobDescription: userProfile.jobDescription,
@@ -2379,6 +2439,9 @@
     el.aiGenApiKey.addEventListener("input", updateAiGenKeyStatus);
     if (el.resumeFileInput) {
       el.resumeFileInput.addEventListener("change", (e) => handleResumeUpload(e.target.files?.[0]));
+    }
+    if (el.studyDocFileInput) {
+      el.studyDocFileInput.addEventListener("change", (e) => handleStudyDocUpload(e.target.files?.[0]));
     }
     if (el.analyzeGapBtn) {
       el.analyzeGapBtn.addEventListener("click", analyzeResumeGap);

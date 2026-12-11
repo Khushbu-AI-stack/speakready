@@ -657,13 +657,23 @@
           </div>
 
           <div class="form-row">
-            <label for="aiTopicSubtopics">Subtopics / Study Notes (optional)</label>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <label for="aiTopicSubtopics" style="margin-bottom:0;">Study Document / Notes (optional)</label>
+              <label for="studyDocFileInput" class="btn btn-secondary btn-sm" style="cursor:pointer;">📄 Upload Study Doc (.pdf / .md / .txt)</label>
+              <input type="file" id="studyDocFileInput" accept=".pdf,.txt,.md,.markdown" class="hidden" />
+            </div>
+            <div id="studyDocMeta" class="micro-note hidden" style="margin-bottom:4px;color:var(--green);font-weight:600;"></div>
             <textarea
               id="aiTopicSubtopics"
-              rows="3"
-              placeholder="Optional: list specific subtopics or paste notes you just studied so questions test exactly what you learned..."
+              rows="4"
+              placeholder="Upload a study PDF/Markdown/TXT file above OR paste the exact notes/doc you just read — AI will quiz you directly from it..."
             ></textarea>
           </div>
+
+          <label class="inline-toggle" style="margin-bottom:6px;">
+            <input type="checkbox" id="aiTopicStrictDoc" />
+            <span>Ask strictly from my uploaded study doc / notes only</span>
+          </label>
 
           <label class="inline-toggle" style="margin-bottom:8px;">
             <input type="checkbox" id="aiTopicLinkResume" />
@@ -691,6 +701,11 @@
             </select>
           </div>
         </div>
+
+        <label class="inline-toggle" style="margin-top:4px;margin-bottom:4px;">
+          <input type="checkbox" id="aiIncludeIntro" checked />
+          <span>Start Q1 with interviewer welcome &amp; "Introduce yourself"</span>
+        </label>
 
         <!-- AI Provider Bar -->
         <div id="aiGenKeyBox" class="ai-key-box" style="margin-top:12px;">
@@ -746,8 +761,8 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="questions.js?v=10"></script>
-  <script src="browser-engine.js?v=10"></script>
-  <script src="app.js?v=10"></script>
+  <script src="questions.js?v=11"></script>
+  <script src="browser-engine.js?v=11"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

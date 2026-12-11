@@ -1013,9 +1013,11 @@ Return strictly JSON:
                 persona = (body.get("persona") or "hiring_manager").strip()
                 target_role = (body.get("targetRole") or "").strip()[:300]
                 topic = (body.get("topic") or "").strip()[:300]
-                subtopics = (body.get("subtopics") or "").strip()[:4000]
+                subtopics = (body.get("subtopics") or "").strip()[:12000]
                 topic_style = (body.get("topicStyle") or "concept_practical").strip()
                 link_resume = bool(body.get("linkResume", False))
+                strict_study_doc = bool(body.get("strictStudyDoc", False))
+                include_intro = body.get("includeIntro", True) is not False
                 target_seconds = max(30, min(180, int(body.get("targetSeconds") or 60)))
                 resume_summary = (body.get("resumeSummary") or "").strip()[:8000]
                 job_desc = (body.get("jobDescription") or "").strip()[:4000]
@@ -1037,16 +1039,26 @@ Return strictly JSON:
                         if (link_resume and resume_summary)
                         else "(Pure topic drill — do not assume specific past employers or resume projects.)"
                     )
+                    intro_rule = (
+                        f"- IMPORTANT (Q1): Question 1 MUST start with a warm, realistic interviewer greeting introducing yourself as the interviewer and asking the candidate to introduce themselves and share what they've been studying about '{topic or 'this topic'}'. Questions 2..{count} must then dive into the technical questions.\n"
+                        if include_intro
+                        else ""
+                    )
+                    strict_rule = (
+                        "- STRICT STUDY-DOC RULE: Every technical question (Q2..QN) MUST be grounded strictly and exclusively in the concepts, definitions, workflows, and examples present in the provided STUDY DOCUMENT / NOTES above. Do NOT ask about outside concepts not covered in the document.\n"
+                        if (strict_study_doc and subtopics)
+                        else ""
+                    )
                     system_prompt = (
-                        f"You are a senior technical interviewer running a focused spoken mock interview specifically on '{topic or 'the provided study topic'}'. "
+                        f"You are a warm, sharp senior technical interviewer running a focused spoken mock interview specifically on '{topic or 'the provided study document'}'. "
                         "Return strictly valid JSON only."
                     )
                     prompt = f"""Generate {count} brand-new, realistic spoken interview questions to drill a candidate specifically on this topic.
 
 TOPIC TO DRILL:
-\"\"\"{topic or 'See subtopics below'}\"\"\"
+\"\"\"{topic or 'See study document below'}\"\"\"
 
-SPECIFIC SUBTOPICS / STUDY NOTES:
+STUDY DOCUMENT / SUBTOPICS / NOTES:
 \"\"\"{subtopics or '(Cover the most important core concepts, trade-offs, and real-world failure modes for this topic.)'}\"\"\"
 
 QUESTION STYLE: {style_desc}
@@ -1059,7 +1071,7 @@ DO NOT repeat or closely paraphrase these already-seen questions:
 {avoid_block or '(none)'}
 
 RULES:
-- Every question MUST stay strictly focused on the requested topic and subtopics.
+{intro_rule}{strict_rule}- Every question MUST stay strictly focused on the requested topic and study notes.
 - Keep questions natural to speak aloud (1–2 crisp sentences max).
 - Write `sample` answers in clear, natural, confident spoken English (~{max(70, int(target_seconds * 1.8))}–{max(100, int(target_seconds * 2.2))} words) that teach the right mental model clearly.
 - `cues` must be 3–4 short keyword chips (2–5 words each) the candidate can glance at near their webcam.
@@ -1099,6 +1111,12 @@ Return strictly a JSON object with this exact shape:
                         f"'{target_role or 'specified in the job description'}'. Return strictly valid JSON only."
                     )
 
+                    intro_rule = (
+                        f"- IMPORTANT (Q1): Question 1 MUST start with a warm, realistic interviewer greeting introducing yourself as the interviewer and asking the candidate to introduce themselves and walk through their background for '{target_role or 'this role'}'. Questions 2..{count} must then dive into tailored interview questions.\n"
+                        if include_intro
+                        else ""
+                    )
+
                     prompt = f"""Generate {count} brand-new, realistic spoken interview questions tailored to this specific candidate's resume, target role, and interviewer persona.
 
 CANDIDATE RESUME:
@@ -1118,7 +1136,7 @@ DO NOT repeat or closely paraphrase these already-seen questions:
 {avoid_block or '(none)'}
 
 RULES:
-- Every question must sound natural when spoken aloud by a real interviewer (1–2 crisp sentences max).
+{intro_rule}- Every question must sound natural when spoken aloud by a real interviewer (1–2 crisp sentences max).
 - Directly reference specific projects, tools, or experiences from the candidate's resume where relevant.
 - Write `sample` answers in simple, natural, confident spoken English (~{max(70, int(target_seconds * 1.8))}–{max(100, int(target_seconds * 2.2))} words) grounded ONLY in facts from the candidate's resume. NEVER invent fake companies, fake projects, or fake numbers.
 - `cues` must be 3–4 short keyword chips (2–5 words each) the candidate can glance at near their webcam.
@@ -1167,6 +1185,33 @@ Return strictly a JSON object with this exact shape:
                         )
                 if not normalized:
                     raise ValueError("Could not parse generated questions from AI response.")
+
+                if include_intro and not re.search(
+                    r"(welcome|hi|hello|introduc|about yourself|background)", normalized[0]["text"], re.I
+                ):
+                    subject = topic or "today's study topic" if mode == "topic" else (target_role or "this role")
+                    intro_text = (
+                        f"Hi, welcome to your mock interview! I'm your AI interviewer today. Before we dive into {subject}, could you briefly introduce yourself and tell me what you've been studying in this topic?"
+                        if mode == "topic"
+                        else f"Hi, welcome to today's interview for the {subject} role! I'm your AI interviewer. To kick things off, could you please introduce yourself and walk me through your background?"
+                    )
+                    intro_q = normalize_generated_question(
+                        {
+                            "category": "Welcome & Intro",
+                            "text": intro_text,
+                            "cues": ["Brief intro & role", "Relevant background", "What you studied", "Ready to dive in"],
+                            "structure": "1) Present role/background -> 2) Key experience or study focus -> 3) What you want to highlight today.",
+                            "tip": "Smile, look near the webcam lens, and keep your introduction crisp (45–60 seconds).",
+                            "sample": f"Hi, thank you for having me! I'm a software engineer focusing on {subject}. Recently I've been strengthening my hands-on fundamentals and practical trade-offs in this area, and I'm excited to walk through the details with you today.",
+                            "concepts": [
+                                {"label": "Clear self-introduction", "terms": ["role", "engineer", "experience", "background"]},
+                                {"label": "Connection to topic/role", "terms": ["focus", "studied", "project", "work"]},
+                            ],
+                        },
+                        fallback_id=f"ai_{ts}_0",
+                        is_followup=False,
+                    )
+                    normalized = [intro_q] + normalized[: max(0, count - 1)]
 
                 pack_title = (
                     (parsed.get("packTitle") if isinstance(parsed, dict) else "")

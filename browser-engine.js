@@ -231,7 +231,7 @@
       const buf = await file.arrayBuffer();
       const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
       const pages = [];
-      for (let i = 1; i <= Math.min(doc.numPages, 10); i++) {
+      for (let i = 1; i <= Math.min(doc.numPages, 25); i++) {
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
         pages.push(content.items.map((it) => it.str).join(" "));
@@ -289,16 +289,48 @@
     if (endpoint === "/api/ai-generate-questions") {
       const count = Math.max(1, Math.min(12, Number(body.count) || 5));
       const isTopic = body.mode === "topic";
+      const strictStudyDoc = Boolean(body.strictStudyDoc);
+      const includeIntro = body.includeIntro !== false;
+      const studyNotes = String(body.subtopics || "").slice(0, 12000);
+      const introRule = includeIntro
+        ? `\n- IMPORTANT (Q1): Question 1 MUST start with a warm, realistic interviewer greeting introducing yourself as the interviewer and asking the candidate to introduce themselves (and briefly mention their experience or what they just studied about ${isTopic ? body.topic || "this topic" : body.targetRole || "this role"}). Questions 2..${count} must then dive into the technical/interview questions.`
+        : "";
+      const strictRule =
+        isTopic && strictStudyDoc && studyNotes
+          ? "\n- STRICT STUDY-DOC RULE: Every technical question (Q2..QN) MUST come strictly and exclusively from the concepts, definitions, workflows, and examples inside the provided STUDY DOCUMENT / NOTES below. Do NOT ask about external topics not mentioned in the notes."
+          : "";
       const systemPrompt = isTopic
-        ? `You are a senior technical interviewer running a focused spoken mock specifically on '${body.topic || "the study topic"}'. Return strictly valid JSON only.`
+        ? `You are a warm, sharp senior technical interviewer running a focused spoken mock specifically on '${body.topic || "the uploaded study notes"}'. Return strictly valid JSON only.`
         : `You are ${personaDesc} conducting a spoken mock interview for '${body.targetRole || "the target role"}'. Return strictly valid JSON only.`;
       const prompt = isTopic
-        ? `Generate ${count} realistic spoken interview questions strictly on topic "${body.topic}".\nSUBTOPICS/NOTES: ${body.subtopics || "(core concepts, trade-offs, failure modes)"}\nSTYLE: ${body.topicStyle || "concept_practical"}\nDIFFICULTY: ${body.difficulty || "standard"}\nTARGET LENGTH: ~${body.targetSeconds || 60}s spoken.\n${body.linkResume && body.resumeSummary ? `OPTIONAL RESUME CONTEXT: ${body.resumeSummary.slice(0, 2500)}` : ""}\nReturn JSON: {"packTitle":"...","questions":[{"category":"...","text":"...?","cues":["..."],"structure":"...","tip":"...","sample":"...","concepts":[{"label":"...","terms":["..."]}]}]}`
-        : `Generate ${count} realistic spoken interview questions tailored to this candidate.\nRESUME:\n"""${(body.resumeSummary || "").slice(0, 8000)}"""\nTARGET ROLE: ${body.targetRole || "See JD"}\nJD: ${(body.jobDescription || "").slice(0, 3000)}\nFOCUS: ${body.focus || "balanced"}\nDIFFICULTY: ${body.difficulty || "standard"}\nTARGET LENGTH: ~${body.targetSeconds || 60}s spoken.\nGround sample answers ONLY in resume facts—never invent employers or metrics.\nReturn JSON: {"packTitle":"...","questions":[{"category":"...","text":"...?","cues":["..."],"structure":"...","tip":"...","sample":"...","concepts":[{"label":"...","terms":["..."]}]}]}`;
+        ? `Generate ${count} realistic spoken interview questions strictly on topic "${body.topic || "the provided study document"}".\nSTUDY DOCUMENT / NOTES:\n"""${studyNotes || "(core concepts, trade-offs, failure modes)"}"""\nSTYLE: ${body.topicStyle || "concept_practical"}\nDIFFICULTY: ${body.difficulty || "standard"}\nTARGET LENGTH: ~${body.targetSeconds || 60}s spoken.\n${body.linkResume && body.resumeSummary ? `OPTIONAL RESUME CONTEXT: ${body.resumeSummary.slice(0, 2500)}` : ""}${introRule}${strictRule}\nReturn JSON: {"packTitle":"...","questions":[{"category":"...","text":"...?","cues":["..."],"structure":"...","tip":"...","sample":"...","concepts":[{"label":"...","terms":["..."]}]}]}`
+        : `Generate ${count} realistic spoken interview questions tailored to this candidate.\nRESUME:\n"""${(body.resumeSummary || "").slice(0, 8000)}"""\nTARGET ROLE: ${body.targetRole || "See JD"}\nJD: ${(body.jobDescription || "").slice(0, 3000)}\nFOCUS: ${body.focus || "balanced"}\nDIFFICULTY: ${body.difficulty || "standard"}\nTARGET LENGTH: ~${body.targetSeconds || 60}s spoken.${introRule}\nGround sample answers ONLY in resume facts—never invent employers or metrics.\nReturn JSON: {"packTitle":"...","questions":[{"category":"...","text":"...?","cues":["..."],"structure":"...","tip":"...","sample":"...","concepts":[{"label":"...","terms":["..."]}]}]}`;
       const raw = await callBrowserLLM({ ...body, temperature: 0.7, systemPrompt, prompt });
       const parsed = extractJson(raw);
       const ts = Math.floor(Date.now() / 1000);
-      const questions = (parsed.questions || []).slice(0, count).map((q, i) => normalizeQuestion(q, `ai_${ts}_${i + 1}`, false));
+      let questions = (parsed.questions || []).slice(0, count).map((q, i) => normalizeQuestion(q, `ai_${ts}_${i + 1}`, false));
+      if (includeIntro && questions.length && !/(welcome|hi|hello|introduc|about yourself|background)/i.test(questions[0].text)) {
+        const subject = isTopic ? (body.topic || "today's study topic") : (body.targetRole || "this role");
+        const introQ = normalizeQuestion(
+          {
+            category: "Welcome & Intro",
+            text: isTopic
+              ? `Hi, welcome to your mock interview! I'm your AI interviewer today. Before we dive into ${subject}, could you briefly introduce yourself and tell me what you've been studying in this topic?`
+              : `Hi, welcome to today's interview for the ${subject} role! I'm your AI interviewer. To kick things off, could you please introduce yourself and walk me through your background?`,
+            cues: ["Brief intro & role", "Relevant background", "Key focus / what you studied", "Ready to dive in"],
+            structure: "1) Present role/background -> 2) Key experience or study focus -> 3) What you want to highlight today.",
+            tip: "Smile, look near the webcam lens, and keep your introduction crisp (45–60 seconds).",
+            sample: `Hi, thank you for having me! I'm a software engineer focusing on ${subject}. Recently I've been strengthening my hands-on fundamentals and practical trade-offs in this area, and I'm excited to walk through the details with you today.`,
+            concepts: [
+              { label: "Clear self-introduction", terms: ["role", "engineer", "experience", "background"] },
+              { label: "Connection to topic/role", terms: ["focus", "studied", "project", "work"] },
+            ],
+          },
+          `ai_${ts}_0`,
+          false
+        );
+        questions = [introQ, ...questions.slice(0, Math.max(0, count - 1))];
+      }
       return { ok: true, packTitle: parsed.packTitle || `${body.topic || body.targetRole || "Custom"} Mock`, questions };
     }
 
