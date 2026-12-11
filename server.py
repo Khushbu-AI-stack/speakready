@@ -484,21 +484,65 @@ def call_llm(
             model=model,
         )
     if prov == "groq" or (api_key or "").strip().startswith("gsk_"):
+        groq_base = "https://api.groq.com/openai/v1"
         groq_model = (
             model.strip()
             if model and not model.strip().startswith(("gpt-", "gemini-"))
             else os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
         )
-        return call_openai(
-            api_key,
-            prompt,
-            system_prompt=system_prompt,
-            temperature=temperature,
-            json_mode=json_mode,
-            timeout=timeout,
-            base_url="https://api.groq.com/openai/v1",
-            model=groq_model,
-        )
+        try:
+            return call_openai(
+                api_key,
+                prompt,
+                system_prompt=system_prompt,
+                temperature=temperature,
+                json_mode=json_mode,
+                timeout=timeout,
+                base_url=groq_base,
+                model=groq_model,
+            )
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (400, 404):
+                raise
+            # Auto-discover an active chat model from Groq /models if default was deprecated or unavailable.
+            req = urllib.request.Request(
+                f"{groq_base}/models",
+                headers={"Authorization": f"Bearer {api_key}", "User-Agent": "SpeakReady/1.0"},
+                method="GET",
+            )
+            discovered = ""
+            try:
+                with urllib.request.urlopen(req, timeout=20) as mresp:
+                    mdata = json.loads(mresp.read().decode("utf-8"))
+                ids = [
+                    str(m.get("id", ""))
+                    for m in mdata.get("data", [])
+                    if m.get("id") and not re.search(r"(whisper|tts|orpheus|guard|safeguard|embed)", str(m.get("id")), re.I)
+                ]
+                for pref in (
+                    "openai/gpt-oss-120b",
+                    "openai/gpt-oss-20b",
+                    "qwen/qwen3-32b",
+                    "meta-llama/llama-4-scout-17b-16e-instruct",
+                    "llama-3.1-8b-instant",
+                ):
+                    if pref in ids:
+                        discovered = pref
+                        break
+                if not discovered and ids:
+                    discovered = ids[0]
+            except Exception:
+                discovered = "openai/gpt-oss-20b"
+            return call_openai(
+                api_key,
+                prompt,
+                system_prompt=system_prompt,
+                temperature=temperature,
+                json_mode=False,
+                timeout=timeout,
+                base_url=groq_base,
+                model=discovered or "openai/gpt-oss-20b",
+            )
     if prov == "openai":
         return call_openai(
             api_key,

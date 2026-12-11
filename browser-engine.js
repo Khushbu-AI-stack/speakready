@@ -64,11 +64,37 @@
     }
   }
 
+  let cachedGroqModel = "";
+
+  async function discoverGroqModel(base, key) {
+    if (cachedGroqModel) return cachedGroqModel;
+    const resp = await fetch(`${base}/models`, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    if (!resp.ok) return "";
+    const payload = await resp.json();
+    const ids = (payload.data || [])
+      .map((m) => String(m.id || ""))
+      .filter((id) => id && !/(whisper|tts|orpheus|guard|safeguard|embed|vision-preview)/i.test(id));
+    if (!ids.length) return "";
+    const preferred = [
+      "llama-3.3-70b-versatile",
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "qwen/qwen3-32b",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+      "llama-3.1-8b-instant",
+    ];
+    const match = preferred.find((p) => ids.includes(p)) || ids[0];
+    cachedGroqModel = match;
+    return match;
+  }
+
   async function callBrowserLLM({ provider, apiKey, baseUrl, model, systemPrompt, prompt, temperature = 0.5 }) {
     const prov = (provider || "gemini").toLowerCase();
     if (prov === "agy" || prov === "claude" || prov === "kiro") {
       throw new Error(
-        `Local CLI '${prov}' only runs when you start SpeakReady locally (bash setup.sh). On GitHub Pages, switch Provider to Google Gemini (free key at aistudio.google.com/apikey) or OpenAI/Groq.`
+        `Local CLI '${prov}' only runs when you start SpeakReady locally (bash setup.sh). On GitHub Pages, switch Provider to Groq (free key at console.groq.com/keys) or Google Gemini.`
       );
     }
     const key = (apiKey || "").trim();
@@ -84,25 +110,47 @@
             : "Please enter an OpenAI or Groq API key (or switch to free Groq / Gemini)."
         );
       }
-      const chosenModel = isGroq
-        ? (model && !model.startsWith("gpt-") && !model.startsWith("gemini-") ? model.trim() : "llama-3.3-70b-versatile")
+      let chosenModel = isGroq
+        ? (model && !model.startsWith("gpt-") && !model.startsWith("gemini-")
+            ? model.trim()
+            : cachedGroqModel || "llama-3.3-70b-versatile")
         : (model || "gpt-4o-mini").trim();
-      const resp = await fetch(`${base}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(key ? { Authorization: `Bearer ${key}` } : {}),
-        },
-        body: JSON.stringify({
-          model: chosenModel,
+
+      const doChat = async (targetModel, useJsonFormat = true) => {
+        const body = {
+          model: targetModel,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: prompt },
           ],
           temperature,
-          response_format: { type: "json_object" },
-        }),
-      });
+        };
+        if (useJsonFormat) body.response_format = { type: "json_object" };
+        return fetch(`${base}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(key ? { Authorization: `Bearer ${key}` } : {}),
+          },
+          body: JSON.stringify(body),
+        });
+      };
+
+      let resp = await doChat(chosenModel, true);
+      if (isGroq && (resp.status === 404 || resp.status === 400)) {
+        const errPreview = await resp.clone().text();
+        if (resp.status === 404 || /model_not_found|does not exist/i.test(errPreview)) {
+          cachedGroqModel = "";
+          const discovered = await discoverGroqModel(base, key);
+          if (discovered && discovered !== chosenModel) {
+            chosenModel = discovered;
+            resp = await doChat(chosenModel, true);
+          }
+        }
+        if (resp.status === 400) {
+          resp = await doChat(chosenModel, false);
+        }
+      }
       if (!resp.ok) {
         const err = await resp.text();
         throw new Error(`${isGroq ? "Groq" : "Provider"} API error (${resp.status}): ${err.slice(0, 220)}`);
