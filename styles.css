@@ -1572,3 +1572,25 @@ input[type="range"] {
 .builder-tabs {
   flex-shrink: 0;
 }
+.inline-speed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+.inline-speed-control input[type="range"] {
+  width: 78px;
+  height: 4px;
+  cursor: pointer;
+}
+.inline-speed-control strong {
+  min-width: 34px;
+  text-align: right;
+  font-size: 0.76rem;
+  color: var(--accent);
+}

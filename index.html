@@ -209,6 +209,11 @@
             <div id="aiWave" class="ai-wave hidden" aria-hidden="true">
               <span></span><span></span><span></span><span></span><span></span>
             </div>
+            <label class="inline-speed-control" title="Adjust AI interviewer speaking speed">
+              <span>Speed</span>
+              <input type="range" id="inlineVoiceRate" min="0.7" max="1.6" step="0.05" value="1.05" />
+              <strong id="inlineVoiceRateVal">1.05x</strong>
+            </label>
             <label class="inline-toggle" title="Automatically read each new question aloud">
               <input type="checkbox" id="autoSpeakToggle" checked />
               <span>Auto-read</span>
@@ -414,8 +419,8 @@
         </div>
 
         <div class="form-row">
-          <label for="voiceRate">Voice Speed: <span id="voiceRateVal">0.92x</span></label>
-          <input type="range" id="voiceRate" min="0.7" max="1.25" step="0.02" value="0.92" />
+          <label for="voiceRate">Voice Speed: <span id="voiceRateVal">1.05x</span></label>
+          <input type="range" id="voiceRate" min="0.7" max="1.6" step="0.05" value="1.05" />
         </div>
 
         <div class="form-grid-2">
@@ -761,8 +766,8 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="questions.js?v=11"></script>
-  <script src="browser-engine.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <script src="questions.js?v=12"></script>
+  <script src="browser-engine.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

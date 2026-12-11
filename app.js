@@ -22,7 +22,7 @@
 
   const defaultSettings = {
     voiceURI: "",
-    voiceRate: 0.92,
+    voiceRate: 1.05,
     prepSeconds: 10,
     targetSeconds: 60,
     autoSpeak: true,
@@ -192,6 +192,8 @@
     testVoiceBtn: document.getElementById("testVoiceBtn"),
     voiceRate: document.getElementById("voiceRate"),
     voiceRateVal: document.getElementById("voiceRateVal"),
+    inlineVoiceRate: document.getElementById("inlineVoiceRate"),
+    inlineVoiceRateVal: document.getElementById("inlineVoiceRateVal"),
     prepSeconds: document.getElementById("prepSeconds"),
     targetSeconds: document.getElementById("targetSeconds"),
     aiProvider: document.getElementById("aiProvider"),
@@ -511,7 +513,7 @@
       }
       const utter = new SpeechSynthesisUtterance(text);
       activeUtterance = utter;
-      utter.rate = Number(rate) || 0.92;
+      utter.rate = Number(rate) || 1.05;
 
       const cleanURI = (voiceURI || "").replace(/^browser:/, "");
       let chosen = null;
@@ -2290,8 +2292,11 @@
   // Event Wiring & Init
   // ---------------------------------------------------------------------------
   function syncSettingsForm() {
+    const fmtRate = `${Number(settings.voiceRate).toFixed(2).replace(/0$/, "")}x`;
     el.voiceRate.value = settings.voiceRate;
-    el.voiceRateVal.textContent = `${Number(settings.voiceRate).toFixed(2).replace(/\.00$/, ".0")}x`;
+    el.voiceRateVal.textContent = fmtRate;
+    if (el.inlineVoiceRate) el.inlineVoiceRate.value = settings.voiceRate;
+    if (el.inlineVoiceRateVal) el.inlineVoiceRateVal.textContent = fmtRate;
     el.prepSeconds.value = String(settings.prepSeconds);
     el.targetSeconds.value = String(settings.targetSeconds);
     el.autoSpeakToggle.checked = Boolean(settings.autoSpeak);
@@ -2466,8 +2471,33 @@
       el.settingsModal.classList.remove("hidden");
     });
 
+    const formatRateLabel = (val) => `${Number(val).toFixed(2).replace(/0$/, "")}x`;
+
+    if (el.inlineVoiceRate) {
+      el.inlineVoiceRate.addEventListener("input", () => {
+        const rate = Number(el.inlineVoiceRate.value);
+        const label = formatRateLabel(rate);
+        if (el.inlineVoiceRateVal) el.inlineVoiceRateVal.textContent = label;
+        el.voiceRate.value = rate;
+        el.voiceRateVal.textContent = label;
+        settings.voiceRate = rate;
+        persistSettings();
+      });
+      el.inlineVoiceRate.addEventListener("change", () => {
+        const speakingNow =
+          ("speechSynthesis" in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) ||
+          (activeAudio && !activeAudio.paused);
+        if (speakingNow) {
+          speakText(currentQuestion().text);
+        }
+      });
+    }
+
     el.voiceRate.addEventListener("input", () => {
-      el.voiceRateVal.textContent = `${Number(el.voiceRate.value).toFixed(2).replace(/\.00$/, ".0")}x`;
+      const label = formatRateLabel(el.voiceRate.value);
+      el.voiceRateVal.textContent = label;
+      if (el.inlineVoiceRate) el.inlineVoiceRate.value = el.voiceRate.value;
+      if (el.inlineVoiceRateVal) el.inlineVoiceRateVal.textContent = label;
     });
 
     if (el.testVoiceBtn) {
@@ -2483,6 +2513,8 @@
     el.saveSettingsBtn.addEventListener("click", () => {
       settings.voiceURI = el.voiceSelect.value;
       settings.voiceRate = Number(el.voiceRate.value);
+      if (el.inlineVoiceRate) el.inlineVoiceRate.value = settings.voiceRate;
+      if (el.inlineVoiceRateVal) el.inlineVoiceRateVal.textContent = formatRateLabel(settings.voiceRate);
       settings.prepSeconds = Number(el.prepSeconds.value);
       settings.targetSeconds = Number(el.targetSeconds.value);
       settings.aiProvider = el.aiProvider.value;
