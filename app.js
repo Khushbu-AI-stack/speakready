@@ -1942,6 +1942,7 @@
     el.confirmAiGenBtn.textContent = isTopic
       ? `📚 Building ${count} ${userProfile.lastTopic || "topic"} questions...`
       : `✨ Building ${count} tailored questions...`;
+    showToast("Contacting AI engine to build your mock questions...");
 
     try {
       const data = await apiPostJson("/api/ai-generate-questions", {

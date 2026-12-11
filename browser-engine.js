@@ -116,11 +116,21 @@
     if (systemPrompt) {
       bodyPayload.systemInstruction = { parts: [{ text: systemPrompt }] };
     }
-    const resp = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(bodyPayload),
-    });
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+      });
+    } catch (netErr) {
+      if (isVertexExpress) {
+        throw new Error(
+          "Your AQ... key is a Vertex AI Express key, which Google blocks from browser-only (GitHub Pages) requests via CORS. Use a standard AIza... key from aistudio.google.com/apikey, or run SpeakReady locally (bash start.sh) where both agy CLI and AQ keys work!"
+        );
+      }
+      throw new Error(`Network/CORS error calling Gemini API: ${netErr.message || "Failed to fetch"}`);
+    }
     if (!resp.ok) {
       const err = await resp.text();
       throw new Error(`Gemini API error (${resp.status}): ${err.slice(0, 220)}`);
