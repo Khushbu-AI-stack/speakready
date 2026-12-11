@@ -35,6 +35,7 @@
   let settings = loadSettings();
   let userProfile = loadUserProfile();
   let serverAiKeys = { agy: false, claude: false, kiro: false, gemini: false, openai: false };
+  let isStaticMode = false;
   let lastHiringReportMd = "";
   let activeBuilderMode = "resume"; // resume | topic
   let packs = deepClone(window.QUESTION_PACKS);
@@ -1513,6 +1514,18 @@
   // ---------------------------------------------------------------------------
   // Server Integrations: Save Session, History, Optional AI Deep Coach
   // ---------------------------------------------------------------------------
+  async function apiPostJson(endpoint, payload) {
+    if (isStaticMode && window.SpeakReadyBrowserEngine) {
+      return window.SpeakReadyBrowserEngine.handleStaticPost(endpoint, payload);
+    }
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return resp.json();
+  }
+
   async function saveCurrentSession() {
     const pack = currentPack();
     const answers = pack.questions
@@ -1540,28 +1553,23 @@
     const totalFillers = answers.reduce((a, b) => a + b.fillers, 0);
 
     try {
-      const resp = await fetch("/api/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          packName: pack.name,
-          mode: currentMode,
-          avgScore,
-          avgWpm,
-          totalFillers,
-          completedCount: answers.length,
-          totalQuestions: pack.questions.length,
-          answers,
-        }),
+      const data = await apiPostJson("/api/sessions", {
+        packName: pack.name,
+        mode: currentMode,
+        avgScore,
+        avgWpm,
+        totalFillers,
+        completedCount: answers.length,
+        totalQuestions: pack.questions.length,
+        answers,
       });
-      const data = await resp.json();
       if (data.ok) {
         showToast(`Session saved! Avg Score: ${avgScore}/100 (${answers.length}/${pack.questions.length} Qs)`);
       } else {
         showToast(`Could not save: ${data.error || "Unknown error"}`);
       }
     } catch {
-      showToast("Could not connect to local server to save history.");
+      showToast("Could not save practice session.");
     }
   }
 
@@ -1569,9 +1577,14 @@
     el.historyModal.classList.remove("hidden");
     el.historyList.innerHTML = '<p class="muted">Loading saved sessions...</p>';
     try {
-      const resp = await fetch("/api/sessions");
-      const data = await resp.json();
-      const sessions = data.sessions || [];
+      let sessions = [];
+      if (isStaticMode && window.SpeakReadyBrowserEngine) {
+        sessions = window.SpeakReadyBrowserEngine.loadLocalSessions();
+      } else {
+        const resp = await fetch("/api/sessions");
+        const data = await resp.json();
+        sessions = data.sessions || [];
+      }
       if (!sessions.length) {
         el.historyList.innerHTML =
           '<p class="muted">No saved sessions yet. Complete a few questions and click "Save Session to History" in the All Questions tab.</p>';
@@ -1604,8 +1617,12 @@
   async function loadServerAiStatus() {
     try {
       const resp = await fetch("/api/ai-status");
-      if (!resp.ok) return;
+      if (!resp.ok) throw new Error("static");
+      const contentType = resp.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) throw new Error("static");
       const data = await resp.json();
+      if (!data.ok) throw new Error("static");
+      isStaticMode = false;
       if (data.serverKeys) {
         serverAiKeys = data.serverKeys;
       }
@@ -1622,7 +1639,14 @@
         settings.aiModel = data.openaiModel;
       }
     } catch {
-      // ignore
+      // Static web hosting (e.g., GitHub Pages) without Python backend
+      isStaticMode = true;
+      serverAiKeys = { agy: false, claude: false, kiro: false, gemini: false, openai: false };
+      if (CLI_PROVIDERS.has(settings.aiProvider)) {
+        settings.aiProvider = "gemini";
+        persistSettings();
+        syncSettingsForm();
+      }
     }
   }
 
@@ -1705,21 +1729,26 @@
     el.resumeUploadMeta.textContent = `Reading ${file.name}...`;
     el.resumeUploadMeta.classList.remove("hidden");
     try {
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const raw = String(reader.result || "");
-          resolve(raw.includes(",") ? raw.split(",", 2)[1] : raw);
-        };
-        reader.onerror = () => reject(new Error("Could not read selected file."));
-        reader.readAsDataURL(file);
-      });
-      const resp = await fetch("/api/parse-resume", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name, contentBase64: base64 }),
-      });
-      const data = await resp.json();
+      let data;
+      if (isStaticMode && window.SpeakReadyBrowserEngine) {
+        data = await window.SpeakReadyBrowserEngine.parseResumeInBrowser(file);
+      } else {
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const raw = String(reader.result || "");
+            resolve(raw.includes(",") ? raw.split(",", 2)[1] : raw);
+          };
+          reader.onerror = () => reject(new Error("Could not read selected file."));
+          reader.readAsDataURL(file);
+        });
+        const resp = await fetch("/api/parse-resume", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: file.name, contentBase64: base64 }),
+        });
+        data = await resp.json();
+      }
       if (!data.ok || !data.text) {
         throw new Error(data.error || "Could not extract text from resume.");
       }
@@ -1784,21 +1813,16 @@
     el.analyzeGapBtn.disabled = true;
     el.analyzeGapBtn.textContent = "🔍 Analyzing resume vs. role...";
     try {
-      const resp = await fetch("/api/ai-gap-analysis", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider,
-          apiKey,
-          baseUrl: settings.aiBaseUrl,
-          model: settings.aiModel,
-          resumeSummary: userProfile.resumeSummary,
-          targetRole: userProfile.targetRole,
-          jobDescription: userProfile.jobDescription,
-          persona: userProfile.persona,
-        }),
+      const data = await apiPostJson("/api/ai-gap-analysis", {
+        provider,
+        apiKey,
+        baseUrl: settings.aiBaseUrl,
+        model: settings.aiModel,
+        resumeSummary: userProfile.resumeSummary,
+        targetRole: userProfile.targetRole,
+        jobDescription: userProfile.jobDescription,
+        persona: userProfile.persona,
       });
-      const data = await resp.json();
       if (!data.ok || !data.analysis) {
         throw new Error(data.error || "Gap analysis failed.");
       }
@@ -1920,31 +1944,26 @@
       : `✨ Building ${count} tailored questions...`;
 
     try {
-      const resp = await fetch("/api/ai-generate-questions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: activeBuilderMode,
-          provider,
-          apiKey,
-          baseUrl: settings.aiBaseUrl,
-          model: settings.aiModel,
-          count,
-          focus,
-          difficulty,
-          persona: userProfile.persona,
-          targetRole: isTopic ? userProfile.lastTopic : userProfile.targetRole,
-          topic: userProfile.lastTopic,
-          subtopics: userProfile.lastSubtopics,
-          topicStyle,
-          linkResume,
-          targetSeconds: settings.targetSeconds,
-          resumeSummary: userProfile.resumeSummary,
-          jobDescription: userProfile.jobDescription,
-          existingQuestions: collectExistingQuestionTexts(),
-        }),
+      const data = await apiPostJson("/api/ai-generate-questions", {
+        mode: activeBuilderMode,
+        provider,
+        apiKey,
+        baseUrl: settings.aiBaseUrl,
+        model: settings.aiModel,
+        count,
+        focus,
+        difficulty,
+        persona: userProfile.persona,
+        targetRole: isTopic ? userProfile.lastTopic : userProfile.targetRole,
+        topic: userProfile.lastTopic,
+        subtopics: userProfile.lastSubtopics,
+        topicStyle,
+        linkResume,
+        targetSeconds: settings.targetSeconds,
+        resumeSummary: userProfile.resumeSummary,
+        jobDescription: userProfile.jobDescription,
+        existingQuestions: collectExistingQuestionTexts(),
       });
-      const data = await resp.json();
       if (!data.ok || !Array.isArray(data.questions) || !data.questions.length) {
         throw new Error(data.error || "Failed to generate questions.");
       }
@@ -2004,25 +2023,20 @@
 
     try {
       const pack = currentPack();
-      const resp = await fetch("/api/ai-followup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider: settings.aiProvider,
-          apiKey: settings.aiApiKey,
-          baseUrl: settings.aiBaseUrl,
-          model: settings.aiModel,
-          question: q.text,
-          transcript,
-          duration: saved?.duration || 45,
-          targetRole: pack.targetRole || userProfile.targetRole,
-          persona: pack.persona || userProfile.persona,
-          resumeSummary: userProfile.resumeSummary,
-          jobDescription: userProfile.jobDescription,
-          previousQuestions: pack.questions.map((item) => item.text),
-        }),
+      const data = await apiPostJson("/api/ai-followup", {
+        provider: settings.aiProvider,
+        apiKey: settings.aiApiKey,
+        baseUrl: settings.aiBaseUrl,
+        model: settings.aiModel,
+        question: q.text,
+        transcript,
+        duration: saved?.duration || 45,
+        targetRole: pack.targetRole || userProfile.targetRole,
+        persona: pack.persona || userProfile.persona,
+        resumeSummary: userProfile.resumeSummary,
+        jobDescription: userProfile.jobDescription,
+        previousQuestions: pack.questions.map((item) => item.text),
       });
-      const data = await resp.json();
       if (!data.ok || !data.question) {
         throw new Error(data.error || "Could not generate follow-up question.");
       }
@@ -2077,25 +2091,20 @@
 
     try {
       const pack = currentPack();
-      const resp = await fetch("/api/ai-feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider: settings.aiProvider,
-          apiKey: settings.aiApiKey,
-          baseUrl: settings.aiBaseUrl,
-          model: settings.aiModel,
-          question: q.text,
-          transcript: saved.transcript,
-          duration: saved.duration,
-          targetSeconds: settings.targetSeconds,
-          targetRole: pack.targetRole || userProfile.targetRole,
-          persona: pack.persona || userProfile.persona,
-          resumeSummary: userProfile.resumeSummary,
-          sampleAnswer: q.sample || "",
-        }),
+      const data = await apiPostJson("/api/ai-feedback", {
+        provider: settings.aiProvider,
+        apiKey: settings.aiApiKey,
+        baseUrl: settings.aiBaseUrl,
+        model: settings.aiModel,
+        question: q.text,
+        transcript: saved.transcript,
+        duration: saved.duration,
+        targetSeconds: settings.targetSeconds,
+        targetRole: pack.targetRole || userProfile.targetRole,
+        persona: pack.persona || userProfile.persona,
+        resumeSummary: userProfile.resumeSummary,
+        sampleAnswer: q.sample || "",
       });
-      const data = await resp.json();
       if (data.ok) {
         saved.aiFeedback = data.feedback;
         saved.aiRubric = data.rubric || null;
@@ -2144,20 +2153,15 @@
     lastHiringReportMd = "";
 
     try {
-      const resp = await fetch("/api/ai-session-report", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider: settings.aiProvider,
-          apiKey: settings.aiApiKey,
-          baseUrl: settings.aiBaseUrl,
-          model: settings.aiModel,
-          targetRole: pack.targetRole || userProfile.targetRole || pack.name,
-          persona: pack.persona || userProfile.persona,
-          answers: answered,
-        }),
+      const data = await apiPostJson("/api/ai-session-report", {
+        provider: settings.aiProvider,
+        apiKey: settings.aiApiKey,
+        baseUrl: settings.aiBaseUrl,
+        model: settings.aiModel,
+        targetRole: pack.targetRole || userProfile.targetRole || pack.name,
+        persona: pack.persona || userProfile.persona,
+        answers: answered,
       });
-      const data = await resp.json();
       if (!data.ok || !data.report) {
         throw new Error(data.error || "Could not generate report.");
       }

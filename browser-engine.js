@@ -1,0 +1,277 @@
+/**
+ * SpeakReady Static Browser Engine (GitHub Pages Fallback)
+ *
+ * When SpeakReady runs locally via `server.py`, all /api/* calls go to Python
+ * (supporting zero-key local CLIs like agy/claude/kiro, pdftotext, and macOS voices).
+ * When hosted statically on GitHub Pages (no Python server), this lightweight engine
+ * handles session history (localStorage), TXT/MD/PDF resume parsing, and direct
+ * browser calls to Google Gemini or OpenAI-compatible APIs (Groq/OpenAI).
+ */
+(() => {
+  "use strict";
+
+  const LOCAL_SESSIONS_KEY = "speakready_static_sessions_v2";
+  const PERSONAS = {
+    hiring_manager: "an experienced Hiring Manager assessing practical execution, clarity, ownership, and role fit",
+    recruiter: "a warm, sharp Technical Recruiter focused on background, motivation, and communication clarity",
+    technical: "a senior Technical Interviewer probing system thinking, debugging, trade-offs, and hands-on depth",
+    founder: "an early-stage Startup Founder focused on ownership, speed, ambiguity handling, and measurable impact",
+  };
+
+  function loadLocalSessions() {
+    try {
+      const list = JSON.parse(localStorage.getItem(LOCAL_SESSIONS_KEY) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveLocalSession(payload) {
+    const list = loadLocalSessions();
+    const entry = {
+      id: `sess_${Date.now()}`,
+      timestamp: new Date().toISOString().slice(0, 19),
+      packName: payload.packName || "Practice Session",
+      mode: payload.mode || "guided",
+      avgScore: payload.avgScore || 0,
+      completedCount: payload.completedCount || 0,
+      totalCount: payload.totalQuestions || payload.totalCount || 0,
+      avgWpm: payload.avgWpm || 0,
+      totalFillers: payload.totalFillers || 0,
+      answers: payload.answers || [],
+    };
+    list.unshift(entry);
+    localStorage.setItem(LOCAL_SESSIONS_KEY, JSON.stringify(list.slice(0, 30)));
+    return { ok: true, session: entry };
+  }
+
+  function extractJson(raw) {
+    let text = String(raw || "").trim();
+    if (text.startsWith("```")) {
+      const lines = text.split("\n");
+      if (lines[0].startsWith("```")) lines.shift();
+      if (lines.length && lines[lines.length - 1].trim() === "```") lines.pop();
+      text = lines.join("\n").trim();
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      const s = text.indexOf("{");
+      const e = text.lastIndexOf("}");
+      if (s !== -1 && e > s) return JSON.parse(text.slice(s, e + 1));
+      throw new Error("AI returned non-JSON output. Please try again.");
+    }
+  }
+
+  async function callBrowserLLM({ provider, apiKey, baseUrl, model, systemPrompt, prompt, temperature = 0.5 }) {
+    const prov = (provider || "gemini").toLowerCase();
+    if (prov === "agy" || prov === "claude" || prov === "kiro") {
+      throw new Error(
+        `Local CLI '${prov}' only runs when you start SpeakReady locally (bash setup.sh). On GitHub Pages, switch Provider to Google Gemini (free key at aistudio.google.com/apikey) or OpenAI/Groq.`
+      );
+    }
+    const key = (apiKey || "").trim();
+    if (prov === "openai") {
+      const base = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+      if (!key && !base.includes("localhost") && !base.includes("127.0.0.1")) {
+        throw new Error("Please enter an OpenAI or Groq API key (or switch to free Google Gemini).");
+      }
+      const resp = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(key ? { Authorization: `Bearer ${key}` } : {}),
+        },
+        body: JSON.stringify({
+          model: (model || "gpt-4o-mini").trim(),
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: prompt },
+          ],
+          temperature,
+          response_format: { type: "json_object" },
+        }),
+      });
+      if (!resp.ok) {
+        const err = await resp.text();
+        throw new Error(`Provider API error (${resp.status}): ${err.slice(0, 220)}`);
+      }
+      const data = await resp.json();
+      return data.choices?.[0]?.message?.content || "";
+    }
+
+    if (!key) {
+      throw new Error("Please paste a free Google Gemini API key (get one at aistudio.google.com/apikey) to generate live AI questions on GitHub Pages.");
+    }
+    const chosenModel = (model || "gemini-2.5-flash").trim();
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${chosenModel}:generateContent?key=${encodeURIComponent(key)}`;
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature, responseMimeType: "application/json" },
+      }),
+    });
+    if (!resp.ok) {
+      const err = await resp.text();
+      throw new Error(`Gemini API error (${resp.status}): ${err.slice(0, 220)}`);
+    }
+    const data = await resp.json();
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  }
+
+  let pdfjsReady = null;
+  async function loadPdfJs() {
+    if (window.pdfjsLib) return window.pdfjsLib;
+    if (!pdfjsReady) {
+      pdfjsReady = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
+        script.onload = () => {
+          if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+              "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+            resolve(window.pdfjsLib);
+          } else {
+            reject(new Error("Could not initialize PDF reader."));
+          }
+        };
+        script.onerror = () => reject(new Error("Could not load browser PDF reader. Paste your resume text or upload a .txt/.md file."));
+        document.head.appendChild(script);
+      });
+    }
+    return pdfjsReady;
+  }
+
+  async function parseResumeInBrowser(file) {
+    const name = file.name || "resume.txt";
+    const lower = name.toLowerCase();
+    let text = "";
+    if (lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".markdown")) {
+      text = (await file.text()).trim();
+    } else if (lower.endsWith(".pdf")) {
+      const pdfjs = await loadPdfJs();
+      const buf = await file.arrayBuffer();
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+      const pages = [];
+      for (let i = 1; i <= Math.min(doc.numPages, 10); i++) {
+        const page = await doc.getPage(i);
+        const content = await page.getTextContent();
+        pages.push(content.items.map((it) => it.str).join(" "));
+      }
+      text = pages.join("\n").replace(/[ \t]+/g, " ").trim();
+    } else {
+      throw new Error("Unsupported file type. Upload a .pdf, .txt, or .md resume.");
+    }
+    if (text.length < 40) {
+      throw new Error("Could not extract enough selectable text. Please paste your resume text directly.");
+    }
+    return { ok: true, filename: name, text, charCount: text.length, wordCount: text.split(/\s+/).length };
+  }
+
+  function normalizeQuestion(item, fallbackId, isFollowUp = false) {
+    const text = String(item.text || "").trim();
+    if (!text) throw new Error("Generated question missing text.");
+    const cues = (item.cues || []).map((c) => String(c).trim()).filter(Boolean).slice(0, 5);
+    const concepts = (item.concepts || [])
+      .filter((c) => c && c.label && Array.isArray(c.terms) && c.terms.length)
+      .slice(0, 5)
+      .map((c) => ({ label: String(c.label).trim(), terms: c.terms.map((t) => String(t).toLowerCase()) }));
+    return {
+      id: String(item.id || fallbackId),
+      category: String(item.category || (isFollowUp ? "AI Follow-Up" : "AI Tailored")).trim(),
+      text,
+      cues: cues.length ? cues : ["Direct answer", "Concrete example", "Trade-off or impact"],
+      structure: String(item.structure || "1) Direct answer -> 2) Concrete example -> 3) Takeaway.").trim(),
+      tip: String(item.tip || "Look near your webcam lens and speak steadily in 2–3 clear points.").trim(),
+      sample: String(item.sample || "").trim(),
+      concepts,
+      aiGenerated: true,
+      isFollowUp,
+    };
+  }
+
+  async function handleStaticPost(endpoint, body) {
+    if (endpoint === "/api/sessions") {
+      return saveLocalSession(body);
+    }
+
+    const personaDesc = PERSONAS[body.persona] || PERSONAS.hiring_manager;
+
+    if (endpoint === "/api/ai-gap-analysis") {
+      const raw = await callBrowserLLM({
+        ...body,
+        temperature: 0.3,
+        systemPrompt: `You are ${personaDesc}. Analyze a candidate's resume against their target role concisely. Return strictly valid JSON only.`,
+        prompt: `Compare this resume against the target role. Ground every point strictly in the resume.\n\nRESUME:\n"""${(body.resumeSummary || "").slice(0, 8000)}"""\n\nTARGET ROLE: ${body.targetRole || "See JD"}\nJD: ${(body.jobDescription || "").slice(0, 3000)}\n\nReturn strictly JSON:\n{"strongMatches":["..."],"grillAreas":["..."],"gapsToPrepare":["..."],"prepStrategy":"..."}`,
+      });
+      const parsed = extractJson(raw);
+      return { ok: true, analysis: parsed };
+    }
+
+    if (endpoint === "/api/ai-generate-questions") {
+      const count = Math.max(1, Math.min(12, Number(body.count) || 5));
+      const isTopic = body.mode === "topic";
+      const systemPrompt = isTopic
+        ? `You are a senior technical interviewer running a focused spoken mock specifically on '${body.topic || "the study topic"}'. Return strictly valid JSON only.`
+        : `You are ${personaDesc} conducting a spoken mock interview for '${body.targetRole || "the target role"}'. Return strictly valid JSON only.`;
+      const prompt = isTopic
+        ? `Generate ${count} realistic spoken interview questions strictly on topic "${body.topic}".\nSUBTOPICS/NOTES: ${body.subtopics || "(core concepts, trade-offs, failure modes)"}\nSTYLE: ${body.topicStyle || "concept_practical"}\nDIFFICULTY: ${body.difficulty || "standard"}\nTARGET LENGTH: ~${body.targetSeconds || 60}s spoken.\n${body.linkResume && body.resumeSummary ? `OPTIONAL RESUME CONTEXT: ${body.resumeSummary.slice(0, 2500)}` : ""}\nReturn JSON: {"packTitle":"...","questions":[{"category":"...","text":"...?","cues":["..."],"structure":"...","tip":"...","sample":"...","concepts":[{"label":"...","terms":["..."]}]}]}`
+        : `Generate ${count} realistic spoken interview questions tailored to this candidate.\nRESUME:\n"""${(body.resumeSummary || "").slice(0, 8000)}"""\nTARGET ROLE: ${body.targetRole || "See JD"}\nJD: ${(body.jobDescription || "").slice(0, 3000)}\nFOCUS: ${body.focus || "balanced"}\nDIFFICULTY: ${body.difficulty || "standard"}\nTARGET LENGTH: ~${body.targetSeconds || 60}s spoken.\nGround sample answers ONLY in resume facts—never invent employers or metrics.\nReturn JSON: {"packTitle":"...","questions":[{"category":"...","text":"...?","cues":["..."],"structure":"...","tip":"...","sample":"...","concepts":[{"label":"...","terms":["..."]}]}]}`;
+      const raw = await callBrowserLLM({ ...body, temperature: 0.7, systemPrompt, prompt });
+      const parsed = extractJson(raw);
+      const ts = Math.floor(Date.now() / 1000);
+      const questions = (parsed.questions || []).slice(0, count).map((q, i) => normalizeQuestion(q, `ai_${ts}_${i + 1}`, false));
+      return { ok: true, packTitle: parsed.packTitle || `${body.topic || body.targetRole || "Custom"} Mock`, questions };
+    }
+
+    if (endpoint === "/api/ai-followup") {
+      const raw = await callBrowserLLM({
+        ...body,
+        temperature: 0.65,
+        systemPrompt: `You are ${personaDesc}. React warmly to what the candidate just said and ask one sharp probing follow-up question. Return strictly valid JSON only.`,
+        prompt: `ORIGINAL QUESTION: ${body.question}\nSPOKEN ANSWER (${body.duration || 45}s): """${body.transcript}"""\nTARGET ROLE: ${body.targetRole || ""}\nRESUME: ${(body.resumeSummary || "").slice(0, 2500)}\nReturn JSON: {"reaction":"1-sentence warm reaction","category":"AI Follow-Up","text":"Follow-up question?","cues":["..."],"structure":"...","tip":"...","sample":"...","concepts":[{"label":"...","terms":["..."]}]}`,
+      });
+      const parsed = extractJson(raw);
+      const q = normalizeQuestion(parsed, `ai_fu_${Date.now()}`, true);
+      q.reaction = String(parsed.reaction || "Good point — let's dig a bit deeper.").trim();
+      return { ok: true, reaction: q.reaction, question: q };
+    }
+
+    if (endpoint === "/api/ai-feedback") {
+      const raw = await callBrowserLLM({
+        ...body,
+        temperature: 0.4,
+        systemPrompt: `You are ${personaDesc} grading a spoken interview answer with an objective 4-dimension rubric. Return strictly valid JSON only.`,
+        prompt: `TARGET ROLE: ${body.targetRole || "General"}\nQUESTION: ${body.question}\nTRANSCRIPT (${body.duration || 0}s, target ${body.targetSeconds || 60}s): """${body.transcript}"""\nRESUME: ${(body.resumeSummary || "").slice(0, 2500)}\nScore each 1-10 (structure, depth, grounding, delivery) and overall 0-100.\nReturn JSON: {"overallScore":80,"scores":{"structure":8,"depth":8,"grounding":8,"delivery":8},"strengths":["..."],"improvements":["..."],"rewrite":"Natural 50s spoken rewrite using only real facts","followupQuestion":"One likely follow-up?"}`,
+      });
+      const parsed = extractJson(raw);
+      return { ok: true, rubric: parsed, feedback: `Rubric Score: ${parsed.overallScore ?? "—"}/100` };
+    }
+
+    if (endpoint === "/api/ai-session-report") {
+      const block = (body.answers || [])
+        .map((a, i) => `Q${i + 1}: ${a.question}\nAnswer (${a.duration}s, ${a.wpm} WPM, score ${a.score}/100): ${a.transcript}`)
+        .join("\n\n");
+      const raw = await callBrowserLLM({
+        ...body,
+        temperature: 0.35,
+        systemPrompt: `You are ${personaDesc} writing a constructive post-interview debrief report. Return strictly valid JSON only.`,
+        prompt: `TARGET ROLE: ${body.targetRole || "Target Role"}\nANSWERS:\n${block}\nReturn JSON: {"verdict":"Strong Hire | Hire | Lean Hire | Needs Practice","overallScore":80,"summary":"2-3 sentence summary","topStrengths":["..."],"topImprovements":["..."],"nextDrill":"One specific 10-minute practice drill"}`,
+      });
+      const parsed = extractJson(raw);
+      return { ok: true, report: parsed };
+    }
+
+    throw new Error(`Endpoint ${endpoint} is not supported in static browser mode.`);
+  }
+
+  window.SpeakReadyBrowserEngine = {
+    loadLocalSessions,
+    parseResumeInBrowser,
+    handleStaticPost,
+  };
+})();

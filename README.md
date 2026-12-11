@@ -1,6 +1,12 @@
 # SpeakReady — Universal AI Video Interview Practice Studio
 
-A local-first, zero-dependency AI video interview studio where **anyone can upload their resume (PDF/TXT/MD), enter any target job role and interviewer persona, and practice on camera** with live speech transcription, spoken AI interviewer voice, dynamic follow-up probing, objective 4-axis rubric grading, and an end-of-session hiring verdict report.
+A calm, local-first AI video interview studio where **anyone can upload their resume (PDF/TXT/MD), enter any target job role or study topic, and practice on camera** with live speech transcription, spoken AI interviewer voice, dynamic follow-up probing, objective 4-axis rubric grading, and an end-of-session hiring verdict report.
+
+> ### 🚀 [Launch Live Mock Studio in Your Browser →](https://khushbu-ai-stack.github.io/speakready/)
+> **Try it immediately with zero install!** Works directly on GitHub Pages (camera, mic, live captions, pace/filler scoring, starter packs, PDF/TXT resume upload, Topic Drill, and free Gemini / OpenAI BYOK AI).  
+> Want zero-key local AI CLIs (`agy`, `claude`, `kiro-cli`) and native macOS voices? Run `bash setup.sh` locally below.
+
+![SpeakReady Warm Studio Dashboard](./assets/studio-preview.png)
 
 > **100% Local & Private:** Your webcam recordings stay inside your browser and are never uploaded. Your practice history and `.env` live locally under `user/` and are excluded from Git.
 
