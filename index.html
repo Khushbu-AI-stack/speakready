@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpeakReady — Universal AI Video Interview Practice Studio</title>
+  <link rel="stylesheet" href="styles.css?v=4" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <span class="rec-dot"></span>
+        </div>
+        <div>
+          <h1>SpeakReady</h1>
+          <p class="brand-sub">Universal AI Camera Interview Practice Studio</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="control-group">
+          <label for="packSelect">Question Pack</label>
+          <select id="packSelect" aria-label="Select Question Pack"></select>
+        </div>
+
+        <div class="control-group">
+          <label for="modeSelect">Practice Mode</label>
+          <select id="modeSelect" aria-label="Select Practice Mode">
+            <option value="guided">Guided (Hints + Sample)</option>
+            <option value="cue">Cue-Card (Top Keywords)</option>
+            <option value="exam">Real Exam (Timed Simulation)</option>
+          </select>
+        </div>
+
+        <div class="header-actions">
+          <button id="aiGenBtn" class="btn btn-ai" title="Upload any resume, type your target role, and build a custom AI mock interview">
+            ✨ Build Mock From Resume
+          </button>
+          <button id="addQuestionBtn" class="btn btn-ghost" title="Add your own practice question">
+            + Add Question
+          </button>
+          <button id="historyBtn" class="btn btn-ghost" title="View saved practice sessions">
+            History
+          </button>
+          <button id="settingsBtn" class="btn btn-ghost" title="Voice, timer, and AI engine settings">
+            Settings
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main 2-Column Studio -->
+    <main class="studio-grid">
+      <!-- Left: Camera & Recording Stage -->
+      <section class="stage-column">
+        <div class="camera-card">
+          <div class="eye-guide-bar">
+            <div class="lens-target">
+              <span class="lens-dot"></span>
+              <span>Look near your webcam lens</span>
+            </div>
+            <div id="topCueOverlay" class="top-cue-overlay"></div>
+          </div>
+
+          <div class="video-viewport">
+            <video id="liveVideo" autoplay muted playsinline></video>
+            <video id="playbackVideo" controls playsinline class="hidden"></video>
+
+            <div id="cameraPlaceholder" class="camera-overlay">
+              <div class="placeholder-inner">
+                <div class="cam-icon">🎥</div>
+                <h2>Ready to practice on camera?</h2>
+                <p>
+                  Upload your resume, choose your target role &amp; interviewer persona, then practice speaking
+                  naturally with live pacing, rubric grading, and follow-up probing.
+                </p>
+                <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+                  <button id="enableCameraBtn" class="btn btn-primary btn-lg">
+                    Turn On Camera &amp; Mic
+                  </button>
+                  <button id="heroBuildMockBtn" class="btn btn-ai btn-lg">
+                    ✨ Upload Resume &amp; Start
+                  </button>
+                </div>
+                <p class="micro-note">
+                  100% local — your video stays in your browser and is never uploaded.
+                </p>
+              </div>
+            </div>
+
+            <div id="countdownOverlay" class="countdown-overlay hidden">
+              <div class="countdown-label">Get ready to speak...</div>
+              <div id="countdownNumber" class="countdown-number">5</div>
+              <div class="countdown-tip">Take a breath, smile, and start with your first point.</div>
+              <button id="skipPrepBtn" class="btn btn-ghost btn-sm">Start Speaking Now</button>
+            </div>
+
+            <div id="stageBadge" class="stage-badge hidden">
+              <span class="badge-dot"></span>
+              <span id="stageBadgeText">READY</span>
+            </div>
+
+            <div id="timerOverlay" class="timer-overlay hidden">
+              <span id="timerText">00:00</span>
+              <span class="timer-sep">/</span>
+              <span id="timerTarget">01:00</span>
+            </div>
+
+            <div class="mic-meter-wrap" title="Microphone input level">
+              <span class="mic-icon">🎙️</span>
+              <div class="mic-meter-track">
+                <div id="micMeterFill" class="mic-meter-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pace-bar-wrap">
+            <div class="pace-bar-track">
+              <div id="paceBarFill" class="pace-bar-fill"></div>
+              <div class="pace-sweet-spot" title="Ideal answer window"></div>
+            </div>
+            <div class="pace-bar-labels">
+              <span>0s</span>
+              <span id="paceHintText">Target: 45–60 seconds (~110–145 words)</span>
+              <span id="paceMaxLabel">60s</span>
+            </div>
+          </div>
+
+          <div class="stage-controls">
+            <div class="controls-left">
+              <button id="prevBtn" class="btn btn-secondary">← Prev</button>
+              <button id="nextBtn" class="btn btn-secondary">Next →</button>
+            </div>
+
+            <div class="controls-center">
+              <button id="recordBtn" class="btn btn-record" disabled>
+                <span class="btn-dot"></span>
+                <span id="recordBtnLabel">Start Recording</span>
+              </button>
+              <button id="stopBtn" class="btn btn-danger hidden">
+                ■ Stop &amp; Analyze
+              </button>
+              <button id="rerecordBtn" class="btn btn-secondary hidden">
+                ↻ Try Again
+              </button>
+            </div>
+
+            <div class="controls-right">
+              <button id="toggleViewBtn" class="btn btn-ghost hidden">
+                Live Camera
+              </button>
+              <a id="downloadVideoBtn" class="btn btn-ghost hidden" download="practice-answer.webm">
+                ⬇ Save Video
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="transcript-card">
+          <div class="transcript-header">
+            <div class="transcript-title">
+              <h3>Live Speech Transcript</h3>
+              <span id="speechSupportTag" class="pill pill-subtle">Auto-capturing voice</span>
+            </div>
+            <div class="transcript-meta">
+              <span id="liveWordCount">0 words</span>
+              <button id="reanalyzeBtn" class="btn btn-ghost btn-xs hidden" title="Re-run feedback after editing transcript">
+                Re-score Transcript
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="transcriptBox"
+            rows="4"
+            placeholder="When you record, your spoken words appear here live. You can also edit or type your answer directly and click Re-score Transcript."
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- Right: AI Interviewer Question & Coach Panel -->
+      <aside class="coach-column">
+        <div class="question-card">
+          <div class="question-meta">
+            <span id="questionProgress" class="pill pill-accent">Question 1 of 5</span>
+            <span id="questionCategory" class="pill pill-subtle">Introduction</span>
+            <span id="aiBadge" class="pill pill-ai hidden">✨ AI Tailored</span>
+            <span id="attemptBadge" class="pill pill-success hidden">Attempt #1</span>
+          </div>
+
+          <div id="aiReactionBox" class="ai-reaction-box hidden"></div>
+          <h2 id="questionText" class="question-text">Loading question...</h2>
+
+          <div class="ai-voice-row">
+            <button id="speakQuestionBtn" class="btn btn-secondary btn-sm">
+              🔊 AI Ask Question
+            </button>
+            <button id="stopSpeakBtn" class="btn btn-ghost btn-sm hidden">
+              🔇 Stop Voice
+            </button>
+            <div id="aiWave" class="ai-wave hidden" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <label class="inline-toggle" title="Automatically read each new question aloud">
+              <input type="checkbox" id="autoSpeakToggle" checked />
+              <span>Auto-read</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="coach-card">
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn active" data-tab="prep" role="tab">Prep &amp; Hints</button>
+            <button class="tab-btn" data-tab="feedback" role="tab">
+              Feedback <span id="feedbackTabScore" class="tab-score hidden"></span>
+            </button>
+            <button class="tab-btn" data-tab="session" role="tab">
+              All Questions (<span id="completedCountBadge">0</span>/<span id="totalCountBadge">5</span>)
+            </button>
+          </div>
+
+          <!-- TAB 1: Prep & Hints -->
+          <div id="tab-prep" class="tab-panel active">
+            <div id="examHiddenNotice" class="exam-notice hidden">
+              <strong>Real Exam Mode Active</strong>
+              <p>
+                Hints and sample answers are hidden to simulate a real timed interview.
+                Switch to <em>Guided</em> or <em>Cue-Card</em> mode anytime if you want prompts.
+              </p>
+            </div>
+
+            <div id="prepContent">
+              <div class="info-block">
+                <div class="block-header">
+                  <h4>Key Talking Points (Don't memorize — just hit these)</h4>
+                </div>
+                <div id="cueChips" class="chip-list"></div>
+              </div>
+
+              <div class="info-block">
+                <h4>Answer Structure Formula</h4>
+                <p id="structureHint" class="structure-box"></p>
+              </div>
+
+              <div id="sampleAnswerBlock" class="info-block">
+                <div class="block-header">
+                  <h4>Sample Natural English Answer</h4>
+                  <button id="toggleSampleBtn" class="btn btn-ghost btn-xs">Show Sample</button>
+                </div>
+                <div id="sampleAnswerText" class="sample-box hidden"></div>
+              </div>
+
+              <div class="confidence-tip-box">
+                <strong>Quick Speaking Tip:</strong>
+                <span id="speakingTipText">
+                  Speak in numbered points ("First... Second... Third...") — it slows you down naturally and makes you sound structured even when nervous.
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: Speaking Feedback -->
+          <div id="tab-feedback" class="tab-panel">
+            <div id="feedbackEmpty" class="empty-state">
+              <div class="empty-icon">🎯</div>
+              <h3>No recording yet for this question</h3>
+              <p>
+                Click <strong>Start Recording</strong>, answer out loud for 45–60 seconds, then click
+                <strong>Stop &amp; Analyze</strong> to see your speaking score, pace, filler words, and AI rubric critique.
+              </p>
+            </div>
+
+            <div id="feedbackContent" class="hidden">
+              <div class="score-hero">
+                <div class="score-ring" id="scoreRing">
+                  <span id="overallScoreNum">0</span>
+                  <small>/100</small>
+                </div>
+                <div class="score-summary">
+                  <div id="scoreVerdict" class="score-verdict">Good Take!</div>
+                  <p id="scoreSubtext" class="score-subtext"></p>
+                </div>
+              </div>
+
+              <div class="followup-banner">
+                <div class="followup-copy">
+                  <strong>Live AI Follow-Up</strong>
+                  <span>Let the AI interviewer react to what you just said and probe deeper aloud.</span>
+                </div>
+                <button id="aiFollowUpBtn" class="btn btn-ai btn-sm">
+                  🤖 Ask Follow-Up
+                </button>
+              </div>
+
+              <div class="metrics-grid">
+                <div class="metric-box">
+                  <span class="metric-label">Duration</span>
+                  <strong id="metricDuration">0s</strong>
+                  <small id="metricDurationNote">Target 45–60s</small>
+                </div>
+                <div class="metric-box">
+                  <span class="metric-label">Speaking Pace</span>
+                  <strong id="metricWpm">0 WPM</strong>
+                  <small id="metricWpmNote">Ideal 110–150</small>
+                </div>
+                <div class="metric-box">
+                  <span class="metric-label">Filler Words</span>
+                  <strong id="metricFillers">0</strong>
+                  <small id="metricFillersNote">um, uh, like...</small>
+                </div>
+                <div class="metric-box">
+                  <span class="metric-label">Key Points</span>
+                  <strong id="metricKeywords">0/0</strong>
+                  <small id="metricStructureNote">Structure</small>
+                </div>
+              </div>
+
+              <div class="info-block">
+                <h4>How to Improve on Your Next Try</h4>
+                <ul id="tipsList" class="tips-list"></ul>
+              </div>
+
+              <div class="info-block">
+                <h4>Key Concepts Checked</h4>
+                <div id="keywordReviewChips" class="chip-list"></div>
+              </div>
+
+              <div class="info-block">
+                <h4>Your Transcript <small class="muted">(filler words highlighted)</small></h4>
+                <div id="highlightedTranscript" class="highlighted-transcript"></div>
+              </div>
+
+              <div class="info-block ai-coach-box">
+                <div class="block-header">
+                  <h4>AI Rubric Coach <small class="muted">(4-Axis Grading &amp; Rewrite)</small></h4>
+                  <button id="aiCoachBtn" class="btn btn-primary btn-xs">
+                    ✨ Grade With AI Rubric
+                  </button>
+                </div>
+                <div id="aiRubricCard" class="rubric-card hidden"></div>
+                <div id="aiCoachOutput" class="ai-coach-output hidden"></div>
+                <p id="aiCoachHint" class="micro-note">
+                  Works with zero-key local CLIs (agy / claude / kiro), Gemini, OpenAI, Groq, or Ollama in Settings.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: Session Overview & Question List -->
+          <div id="tab-session" class="tab-panel">
+            <div class="session-stats-row">
+              <div class="mini-stat">
+                <span>Avg Score</span>
+                <strong id="sessionAvgScore">—</strong>
+              </div>
+              <div class="mini-stat">
+                <span>Avg Pace</span>
+                <strong id="sessionAvgWpm">—</strong>
+              </div>
+              <div class="mini-stat">
+                <span>Total Fillers</span>
+                <strong id="sessionTotalFillers">0</strong>
+              </div>
+            </div>
+
+            <div id="questionListContainer" class="question-list"></div>
+
+            <div class="session-footer-actions">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="hiringReportBtn" class="btn btn-ai btn-sm" title="Generate an AI Hiring Verdict Report for this mock session">
+                  📊 Hiring Report
+                </button>
+                <button id="saveSessionBtn" class="btn btn-primary btn-sm">
+                  💾 Save Session
+                </button>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button id="deleteAiPackBtn" class="btn btn-ghost btn-sm hidden" title="Delete this AI-generated pack">
+                  🗑 Delete Pack
+                </button>
+                <button id="resetSessionBtn" class="btn btn-ghost btn-sm">
+                  Reset Pack
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settingsTitle">Studio Settings</h3>
+        <button class="icon-close" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label for="voiceSelect">AI Interviewer Voice</label>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <select id="voiceSelect" style="flex:1;"></select>
+            <button type="button" id="testVoiceBtn" class="btn btn-secondary btn-sm">🔊 Test</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="voiceRate">Voice Speed: <span id="voiceRateVal">1.0x</span></label>
+          <input type="range" id="voiceRate" min="0.8" max="1.25" step="0.05" value="1.0" />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="prepSeconds">Prep Countdown (Cue/Exam)</label>
+            <select id="prepSeconds">
+              <option value="0">No countdown (Start immediately)</option>
+              <option value="5">5 seconds</option>
+              <option value="10" selected>10 seconds</option>
+              <option value="15">15 seconds</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="targetSeconds">Target Answer Length</label>
+            <select id="targetSeconds">
+              <option value="45">45 seconds</option>
+              <option value="60" selected>60 seconds (Standard)</option>
+              <option value="90">90 seconds (Deep-Dive)</option>
+            </select>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <h4 class="section-subhead">AI Engine (Questions, Gap Analysis, Rubric Coach &amp; Reports)</h4>
+        <p class="micro-note">
+          Local CLIs (<strong>agy</strong>, <strong>claude</strong>, <strong>kiro</strong>) need no API key. API keys are stored only in your local browser or <code>.env</code>.
+        </p>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="aiProvider">AI Provider</label>
+            <select id="aiProvider">
+              <option value="agy">Antigravity CLI (agy — No API key)</option>
+              <option value="claude">Claude Code CLI (No API key)</option>
+              <option value="kiro">Kiro CLI (No API key)</option>
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">OpenAI / Groq / Ollama API</option>
+            </select>
+          </div>
+          <div class="form-row" id="settingsApiKeyRow">
+            <label for="aiApiKey">API Key (only for API providers)</label>
+            <input type="password" id="aiApiKey" placeholder="Optional for local CLI / Ollama..." autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="form-grid-2" id="settingsOpenAiExtra">
+          <div class="form-row">
+            <label for="aiBaseUrl">OpenAI-Compatible Base URL (optional)</label>
+            <input type="text" id="aiBaseUrl" placeholder="https://api.groq.com/openai/v1 or http://localhost:11434/v1" />
+          </div>
+          <div class="form-row">
+            <label for="aiModel">Model Name (optional)</label>
+            <input type="text" id="aiModel" placeholder="Leave blank for provider default" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close="settingsModal" id="saveSettingsBtn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Custom Question Modal -->
+  <div id="addQuestionModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="addQTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="addQTitle">Add Custom Practice Question</h3>
+        <button class="icon-close" data-close="addQuestionModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label for="customQText">Question</label>
+          <textarea id="customQText" rows="3" placeholder="e.g., How do you design objective rubrics to evaluate LLM agent outputs?"></textarea>
+        </div>
+        <div class="form-row">
+          <label for="customQCategory">Category</label>
+          <input type="text" id="customQCategory" placeholder="e.g., Technical / Resume / Behavioral" value="Custom" />
+        </div>
+        <div class="form-row">
+          <label for="customQCues">Key Talking Points (comma-separated)</label>
+          <input type="text" id="customQCues" placeholder="e.g., binary criteria, evidence-based, auto-fail gates, example" />
+        </div>
+        <div class="form-row">
+          <label for="customQSample">Sample Answer (optional)</label>
+          <textarea id="customQSample" rows="3" placeholder="Optional clean 50-second reference answer..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close="addQuestionModal">Cancel</button>
+        <button class="btn btn-primary" id="confirmAddQuestionBtn">Add to Current Pack</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Past Sessions History Modal -->
+  <div id="historyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="historyTitle">Saved Practice Sessions</h3>
+        <button class="icon-close" data-close="historyModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="historyList" class="history-list">
+          <p class="muted">Loading saved sessions...</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close="historyModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Universal Resume + Target Role Mock Builder Modal -->
+  <div id="aiGenModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="aiGenTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="aiGenTitle">✨ Build Custom Mock Interview From Any Resume</h3>
+        <button class="icon-close" data-close="aiGenModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Step 1: Resume Upload -->
+        <div class="resume-upload-box">
+          <div class="resume-upload-head">
+            <div>
+              <strong>1. Upload Your Resume (.pdf, .txt, or .md)</strong>
+              <p class="micro-note" style="margin:2px 0 0;">Extracted locally on your computer. Or paste your resume text below.</p>
+            </div>
+            <label class="btn btn-secondary btn-sm upload-trigger" for="resumeFileInput">
+              📄 Upload Resume
+            </label>
+            <input type="file" id="resumeFileInput" accept=".pdf,.txt,.md,.markdown" class="hidden" />
+          </div>
+          <div id="resumeUploadMeta" class="resume-upload-meta hidden"></div>
+          <textarea
+            id="aiResumeContext"
+            rows="4"
+            placeholder="Upload a PDF/TXT resume above, or paste your resume summary/bullets here..."
+          ></textarea>
+        </div>
+
+        <!-- Step 2: Target Job & Persona -->
+        <div class="form-grid-2" style="margin-top:12px;">
+          <div class="form-row">
+            <label for="aiTargetRole">2. Target Job Role *</label>
+            <input
+              type="text"
+              id="aiTargetRole"
+              placeholder="e.g., AI Evaluation Engineer, Python Backend Engineer, APM..."
+            />
+          </div>
+          <div class="form-row">
+            <label for="aiPersona">Interviewer Persona</label>
+            <select id="aiPersona">
+              <option value="hiring_manager" selected>Hiring Manager (Balanced Depth &amp; Fit)</option>
+              <option value="technical">Strict Technical Deep-Diver</option>
+              <option value="recruiter">Recruiter Screen (Concise &amp; High-Level)</option>
+              <option value="founder">Startup Founder (Ownership &amp; Ambiguity)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="aiJdContext">Job Description / Extra Focus (optional)</label>
+          <textarea
+            id="aiJdContext"
+            rows="2"
+            placeholder="Optional: paste the job description or company notes for laser-targeted questions..."
+          ></textarea>
+        </div>
+
+        <!-- Step 3: Focus, Count, Difficulty -->
+        <div class="form-grid-3">
+          <div class="form-row">
+            <label for="aiGenFocus">Interview Focus</label>
+            <select id="aiGenFocus">
+              <option value="balanced" selected>Balanced (Resume + Role Core)</option>
+              <option value="resume_defense">Resume Defense (Anti-Blank-Out)</option>
+              <option value="technical">Technical / Domain Deep-Dive</option>
+              <option value="system_case">System Design / Case Study</option>
+              <option value="behavioral">Behavioral (STAR &amp; Ownership)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="aiGenCount">Questions</label>
+            <select id="aiGenCount">
+              <option value="3">3 Qs (Quick Warm-Up)</option>
+              <option value="5" selected>5 Qs (~5 min Mock)</option>
+              <option value="8">8 Qs (~8 min Full)</option>
+              <option value="10">10 Qs (~10 min Exam)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="aiGenDifficulty">Difficulty</label>
+            <select id="aiGenDifficulty">
+              <option value="warmup">Friendly / Warm-Up</option>
+              <option value="standard" selected>Realistic Hiring Bar</option>
+              <option value="challenging">Tough / Final Round</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Pre-Interview Gap Analysis Card -->
+        <div class="gap-action-row">
+          <button type="button" id="analyzeGapBtn" class="btn btn-secondary btn-sm">
+            🔍 Analyze Resume vs. Target Role (Gap &amp; Grill Areas)
+          </button>
+          <span class="micro-note">See what interviewers will probe before starting the mock.</span>
+        </div>
+        <div id="gapAnalysisResult" class="gap-card hidden"></div>
+
+        <!-- AI Provider Bar -->
+        <div id="aiGenKeyBox" class="ai-key-box" style="margin-top:12px;">
+          <div class="ai-key-header">
+            <strong>AI Engine</strong>
+            <span id="aiGenKeyStatus" class="pill pill-subtle">Checking...</span>
+          </div>
+          <div class="form-grid-2" style="margin-top:8px;">
+            <div class="form-row" style="margin-bottom:0;">
+              <label for="aiGenProvider">Provider</label>
+              <select id="aiGenProvider">
+                <option value="agy">Antigravity CLI (agy — No key needed)</option>
+                <option value="claude">Claude Code CLI (No key needed)</option>
+                <option value="kiro">Kiro CLI (No key needed)</option>
+                <option value="gemini">Google Gemini API</option>
+                <option value="openai">OpenAI / Groq / Ollama</option>
+              </select>
+            </div>
+            <div class="form-row" id="aiGenKeyWrap" style="margin-bottom:0;">
+              <label for="aiGenApiKey">API Key</label>
+              <input type="password" id="aiGenApiKey" placeholder="Not needed for local CLI..." autocomplete="off" />
+            </div>
+          </div>
+        </div>
+
+        <div id="aiGenError" class="ai-error-box hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close="aiGenModal">Cancel</button>
+        <button class="btn btn-ai" id="confirmAiGenBtn">✨ Generate Custom Mock Interview</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hiring Report Modal -->
+  <div id="hiringReportModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="hiringReportTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="hiringReportTitle">📊 Session Hiring Verdict Report</h3>
+        <button class="icon-close" data-close="hiringReportModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="hiringReportBody" class="hiring-report-body">
+          <p class="muted">Generating your hiring debrief...</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="copyReportMdBtn">📋 Copy Markdown</button>
+        <button class="btn btn-primary" data-close="hiringReportModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="questions.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+</body>
+</html>
