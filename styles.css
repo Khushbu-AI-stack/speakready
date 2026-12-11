@@ -1566,3 +1566,9 @@ input[type="checkbox"],
 input[type="range"] {
   accent-color: var(--accent);
 }
+.modal-body {
+  padding-top: 14px;
+}
+.builder-tabs {
+  flex-shrink: 0;
+}

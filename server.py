@@ -110,6 +110,22 @@ CLI_BINARIES = {
     "kiro": "kiro-cli",
 }
 
+
+def find_executable(name: str) -> str:
+    """Find a CLI binary on PATH or standard user/Homebrew bin directories."""
+    found = shutil.which(name)
+    if found:
+        return found
+    for folder in (
+        Path.home() / ".local" / "bin",
+        Path("/opt/homebrew/bin"),
+        Path("/usr/local/bin"),
+    ):
+        candidate = folder / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return ""
+
 TTS_CACHE: OrderedDict[str, bytes] = OrderedDict()
 TTS_CACHE_MAX = 60
 _INSTALLED_MAC_VOICES = None
@@ -216,12 +232,13 @@ def extract_resume_text(filename: str, content: bytes) -> str:
     elif ext == ".pdf":
         if not content.startswith(b"%PDF"):
             raise ValueError("File does not look like a valid PDF.")
-        if shutil.which("pdftotext"):
+        pdftotext_bin = find_executable("pdftotext")
+        if pdftotext_bin:
             with tempfile.TemporaryDirectory() as tmpdir:
                 pdf_path = Path(tmpdir) / "resume.pdf"
                 pdf_path.write_bytes(content)
                 res = subprocess.run(
-                    ["pdftotext", "-layout", str(pdf_path), "-"],
+                    [pdftotext_bin, "-layout", str(pdf_path), "-"],
                     capture_output=True,
                     text=True,
                     timeout=20,
@@ -253,9 +270,9 @@ def provider_status():
     openai_model = os.environ.get("OPENAI_MODEL", "").strip()
     local_openai_ready = bool(openai_base and openai_model and ("localhost" in openai_base or "127.0.0.1" in openai_base))
     available = {
-        "agy": bool(shutil.which("agy")),
-        "claude": bool(shutil.which("claude")),
-        "kiro": bool(shutil.which("kiro-cli")),
+        "agy": bool(find_executable("agy")),
+        "claude": bool(find_executable("claude")),
+        "kiro": bool(find_executable("kiro-cli")),
         "gemini": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
         "openai": bool(openai_key or local_openai_ready),
     }
@@ -290,7 +307,8 @@ def call_cli_provider(
     model: str = "",
 ) -> str:
     binary = CLI_BINARIES.get(provider)
-    if not binary or not shutil.which(binary):
+    exe = find_executable(binary) if binary else ""
+    if not exe:
         raise RuntimeError(f"CLI provider '{provider}' ({binary}) is not installed on PATH.")
 
     parts = []
@@ -304,7 +322,7 @@ def call_cli_provider(
     chosen_model = (model or os.environ.get("LLM_MODEL", "")).strip()
 
     if provider == "agy":
-        cmd = ["agy", "--disable-slash-commands", "--output-format", "text"]
+        cmd = [exe, "--disable-slash-commands", "--output-format", "text"]
         if chosen_model:
             cmd += ["--model", chosen_model]
         cmd += ["-p", combined]
@@ -318,7 +336,7 @@ def call_cli_provider(
             check=False,
         )
     elif provider == "kiro":
-        cmd = ["kiro-cli", "chat", "--no-interactive", "--trust-tools="]
+        cmd = [exe, "chat", "--no-interactive", "--trust-tools="]
         if chosen_model:
             cmd += ["--model", chosen_model]
         cmd += [combined]
@@ -332,7 +350,7 @@ def call_cli_provider(
             check=False,
         )
     elif provider == "claude":
-        cmd = ["claude", "-p", "--output-format", "text", "--no-session-persistence"]
+        cmd = [exe, "-p", "--output-format", "text", "--no-session-persistence"]
         if chosen_model:
             cmd += ["--model", chosen_model]
         res = subprocess.run(
@@ -481,7 +499,7 @@ def call_llm(
 def ensure_provider_ready(provider: str, api_key: str, base_url: str = "", model: str = ""):
     prov = (provider or "gemini").strip().lower()
     if prov in CLI_BINARIES:
-        if not shutil.which(CLI_BINARIES[prov]):
+        if not find_executable(CLI_BINARIES[prov]):
             return f"CLI '{CLI_BINARIES[prov]}' is not installed on PATH. Switch providers or install it first."
         return None
     if prov == "openai":
@@ -630,7 +648,7 @@ class PracticeHandler(SimpleHTTPRequestHandler):
                     "ok": True,
                     "serverKeys": available,
                     "defaultProvider": default_provider,
-                    "pdfReader": bool(shutil.which("pdftotext")),
+                    "pdfReader": bool(find_executable("pdftotext")),
                     "openaiBaseUrl": os.environ.get("OPENAI_BASE_URL", ""),
                     "openaiModel": os.environ.get("OPENAI_MODEL", ""),
                 },
