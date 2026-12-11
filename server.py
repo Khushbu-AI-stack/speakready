@@ -273,6 +273,7 @@ def provider_status():
         "agy": bool(find_executable("agy")),
         "claude": bool(find_executable("claude")),
         "kiro": bool(find_executable("kiro-cli")),
+        "groq": bool(os.environ.get("GROQ_API_KEY", "").strip() or openai_key.startswith("gsk_")),
         "gemini": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
         "openai": bool(openai_key or local_openai_ready),
     }
@@ -281,8 +282,8 @@ def provider_status():
         default_provider = preferred
     else:
         default_provider = next(
-            (name for name in ("agy", "claude", "kiro", "gemini", "openai") if available[name]),
-            "gemini",
+            (name for name in ("agy", "claude", "kiro", "groq", "gemini", "openai") if available[name]),
+            "groq",
         )
     return available, default_provider
 
@@ -291,6 +292,8 @@ def resolve_api_key(provider: str, body_key: str = "") -> str:
     api_key = (body_key or "").strip()
     if api_key:
         return api_key
+    if provider == "groq":
+        return os.environ.get("GROQ_API_KEY", "").strip() or os.environ.get("OPENAI_API_KEY", "").strip()
     if provider == "openai":
         return os.environ.get("OPENAI_API_KEY", "").strip()
     if provider == "gemini":
@@ -444,7 +447,7 @@ def call_openai(
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
 
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "User-Agent": "SpeakReady/1.0"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
@@ -480,6 +483,22 @@ def call_llm(
             timeout=max(timeout, 120),
             model=model,
         )
+    if prov == "groq" or (api_key or "").strip().startswith("gsk_"):
+        groq_model = (
+            model.strip()
+            if model and not model.strip().startswith(("gpt-", "gemini-"))
+            else os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+        )
+        return call_openai(
+            api_key,
+            prompt,
+            system_prompt=system_prompt,
+            temperature=temperature,
+            json_mode=json_mode,
+            timeout=timeout,
+            base_url="https://api.groq.com/openai/v1",
+            model=groq_model,
+        )
     if prov == "openai":
         return call_openai(
             api_key,
@@ -507,6 +526,10 @@ def ensure_provider_ready(provider: str, api_key: str, base_url: str = "", model
     if prov in CLI_BINARIES:
         if not find_executable(CLI_BINARIES[prov]):
             return f"CLI '{CLI_BINARIES[prov]}' is not installed on PATH. Switch providers or install it first."
+        return None
+    if prov == "groq":
+        if not api_key:
+            return "Please enter a free Groq API key (get one at console.groq.com/keys)."
         return None
     if prov == "openai":
         resolved_base = (base_url or os.environ.get("OPENAI_BASE_URL") or "").strip()

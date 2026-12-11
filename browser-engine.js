@@ -72,11 +72,21 @@
       );
     }
     const key = (apiKey || "").trim();
-    if (prov === "openai") {
-      const base = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+    const isGroq = prov === "groq" || key.startsWith("gsk_");
+    if (isGroq || prov === "openai") {
+      const base = isGroq
+        ? "https://api.groq.com/openai/v1"
+        : (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
       if (!key && !base.includes("localhost") && !base.includes("127.0.0.1")) {
-        throw new Error("Please enter an OpenAI or Groq API key (or switch to free Google Gemini).");
+        throw new Error(
+          isGroq
+            ? "Please enter a free Groq API key (get one at console.groq.com/keys)."
+            : "Please enter an OpenAI or Groq API key (or switch to free Groq / Gemini)."
+        );
       }
+      const chosenModel = isGroq
+        ? (model && !model.startsWith("gpt-") && !model.startsWith("gemini-") ? model.trim() : "llama-3.3-70b-versatile")
+        : (model || "gpt-4o-mini").trim();
       const resp = await fetch(`${base}/chat/completions`, {
         method: "POST",
         headers: {
@@ -84,7 +94,7 @@
           ...(key ? { Authorization: `Bearer ${key}` } : {}),
         },
         body: JSON.stringify({
-          model: (model || "gpt-4o-mini").trim(),
+          model: chosenModel,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: prompt },
@@ -95,7 +105,7 @@
       });
       if (!resp.ok) {
         const err = await resp.text();
-        throw new Error(`Provider API error (${resp.status}): ${err.slice(0, 220)}`);
+        throw new Error(`${isGroq ? "Groq" : "Provider"} API error (${resp.status}): ${err.slice(0, 220)}`);
       }
       const data = await resp.json();
       return data.choices?.[0]?.message?.content || "";
