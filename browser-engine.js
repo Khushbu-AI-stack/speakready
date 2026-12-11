@@ -105,15 +105,21 @@
       throw new Error("Please paste a free Google Gemini API key (get one at aistudio.google.com/apikey) to generate live AI questions on GitHub Pages.");
     }
     const chosenModel = (model || "gemini-2.5-flash").trim();
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${chosenModel}:generateContent?key=${encodeURIComponent(key)}`;
+    const isVertexExpress = key.startsWith("AQ.");
+    const url = isVertexExpress
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${chosenModel}:generateContent?key=${encodeURIComponent(key)}`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${chosenModel}:generateContent?key=${encodeURIComponent(key)}`;
+    const bodyPayload = {
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { temperature, responseMimeType: "application/json" },
+    };
+    if (systemPrompt) {
+      bodyPayload.systemInstruction = { parts: [{ text: systemPrompt }] };
+    }
     const resp = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature, responseMimeType: "application/json" },
-      }),
+      body: JSON.stringify(bodyPayload),
     });
     if (!resp.ok) {
       const err = await resp.text();

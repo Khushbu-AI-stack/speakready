@@ -384,16 +384,22 @@ def call_gemini(
     model: str = "",
 ) -> str:
     chosen_model = (model or os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{chosen_model}:generateContent?key={api_key}"
-    )
+    if api_key.startswith("AQ."):
+        url = (
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/"
+            f"{chosen_model}:generateContent?key={api_key}"
+        )
+    else:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{chosen_model}:generateContent?key={api_key}"
+        )
     gen_config = {"temperature": temperature}
     if json_mode:
         gen_config["responseMimeType"] = "application/json"
 
     payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": gen_config,
     }
     if system_prompt:

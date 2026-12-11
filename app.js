@@ -1681,7 +1681,7 @@
     }
   }
 
-  function setBuilderMode(mode = "resume") {
+  function setBuilderMode(mode = "resume", clearError = true) {
     activeBuilderMode = mode === "topic" ? "topic" : "resume";
     const isTopic = activeBuilderMode === "topic";
     if (el.builderTabResume) el.builderTabResume.classList.toggle("active", !isTopic);
@@ -1693,7 +1693,7 @@
         ? "📚 Generate Topic Mock Interview"
         : "✨ Generate Custom Mock Interview";
     }
-    el.aiGenError.classList.add("hidden");
+    if (clearError) el.aiGenError.classList.add("hidden");
   }
 
   function openAiGenModal(focusKeyInput = false, mode = "resume") {
@@ -1995,9 +1995,10 @@
     } catch (err) {
       el.aiGenError.textContent = err.message || "Could not generate questions. Check your AI engine settings.";
       el.aiGenError.classList.remove("hidden");
+      el.aiGenError.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } finally {
       el.confirmAiGenBtn.disabled = false;
-      setBuilderMode(activeBuilderMode);
+      setBuilderMode(activeBuilderMode, false);
     }
   }
 
