@@ -263,6 +263,15 @@ class SpeakReadyServerTests(unittest.TestCase):
         self.assertEqual(len(body["questions"]), 1)
         self.assertIn("RAG (Retrieval-Augmented Generation)", mock_llm.call_args[0][2])
 
+    def test_fetch_study_url_blocks_private_and_invalid(self):
+        status, body = self._post("/api/fetch-study-url", {"url": "http://localhost:8765/server.py"})
+        self.assertEqual(status, 400)
+        self.assertFalse(body["ok"])
+
+        status2, body2 = self._post("/api/fetch-study-url", {"url": "file:///etc/passwd"})
+        self.assertEqual(status2, 400)
+        self.assertFalse(body2["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

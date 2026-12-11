@@ -26,6 +26,7 @@
     prepSeconds: 10,
     targetSeconds: 60,
     autoSpeak: true,
+    handsFree: false,
     aiProvider: "agy",
     aiApiKey: "",
     aiBaseUrl: "",
@@ -138,6 +139,12 @@
     speakQuestionBtn: document.getElementById("speakQuestionBtn"),
     stopSpeakBtn: document.getElementById("stopSpeakBtn"),
     aiWave: document.getElementById("aiWave"),
+    handsFreeToggle: document.getElementById("handsFreeToggle"),
+    handsFreeBanner: document.getElementById("handsFreeBanner"),
+    handsFreeText: document.getElementById("handsFreeText"),
+    handsFreeFollowUpBtn: document.getElementById("handsFreeFollowUpBtn"),
+    handsFreeNextNowBtn: document.getElementById("handsFreeNextNowBtn"),
+    handsFreeStayBtn: document.getElementById("handsFreeStayBtn"),
     autoSpeakToggle: document.getElementById("autoSpeakToggle"),
 
     tabBtns: document.querySelectorAll(".tab-btn"),
@@ -169,6 +176,8 @@
     metricFillersNote: document.getElementById("metricFillersNote"),
     metricKeywords: document.getElementById("metricKeywords"),
     metricStructureNote: document.getElementById("metricStructureNote"),
+    paceGaugeBadge: document.getElementById("paceGaugeBadge"),
+    paceGaugeMarker: document.getElementById("paceGaugeMarker"),
     tipsList: document.getElementById("tipsList"),
     keywordReviewChips: document.getElementById("keywordReviewChips"),
     highlightedTranscript: document.getElementById("highlightedTranscript"),
@@ -226,6 +235,8 @@
     aiTopicSubtopics: document.getElementById("aiTopicSubtopics"),
     studyDocFileInput: document.getElementById("studyDocFileInput"),
     studyDocMeta: document.getElementById("studyDocMeta"),
+    studyUrlInput: document.getElementById("studyUrlInput"),
+    fetchStudyUrlBtn: document.getElementById("fetchStudyUrlBtn"),
     aiTopicStrictDoc: document.getElementById("aiTopicStrictDoc"),
     aiTopicLinkResume: document.getElementById("aiTopicLinkResume"),
     aiIncludeIntro: document.getElementById("aiIncludeIntro"),
@@ -249,6 +260,7 @@
 
     hiringReportModal: document.getElementById("hiringReportModal"),
     hiringReportBody: document.getElementById("hiringReportBody"),
+    printReportBtn: document.getElementById("printReportBtn"),
     copyReportMdBtn: document.getElementById("copyReportMdBtn"),
 
     toast: document.getElementById("toast"),
@@ -512,7 +524,60 @@
     );
   }
 
-  function speakWithBrowserTTS(text, voiceURI, rate, reqId) {
+  let handsFreeTimer = null;
+
+  function clearHandsFreeTimer() {
+    if (handsFreeTimer) {
+      clearInterval(handsFreeTimer);
+      handsFreeTimer = null;
+    }
+    if (el.handsFreeBanner) el.handsFreeBanner.classList.add("hidden");
+  }
+
+  function isAnyModalOpen() {
+    return Array.from(document.querySelectorAll(".modal")).some((m) => !m.classList.contains("hidden"));
+  }
+
+  function onQuestionSpeechFinished(autoRecordIfHandsFree) {
+    if (!autoRecordIfHandsFree || !settings.handsFree) return;
+    if (isRecording || !mediaStream || isAnyModalOpen()) return;
+    showToast("Hands-Free: AI finished asking — starting your answer!");
+    setTimeout(() => {
+      if (settings.handsFree && !isRecording && mediaStream && !isAnyModalOpen()) {
+        handleRecordClick();
+      }
+    }, 500);
+  }
+
+  function triggerHandsFreeAfterAnswer() {
+    clearHandsFreeTimer();
+    if (!settings.handsFree || isAnyModalOpen()) return;
+    const pack = currentPack();
+    const hasNext = currentIndex < pack.questions.length - 1;
+    if (!hasNext) {
+      showToast("Hands-Free: You finished all questions! Open Hiring Report to see your full debrief.");
+      return;
+    }
+    let remaining = 4;
+    if (el.handsFreeText) {
+      el.handsFreeText.textContent = `Hands-Free: Moving to Question ${currentIndex + 2} in ${remaining}s…`;
+    }
+    if (el.handsFreeBanner) el.handsFreeBanner.classList.remove("hidden");
+    handsFreeTimer = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearHandsFreeTimer();
+        if (settings.handsFree && !isRecording && currentIndex < currentPack().questions.length - 1) {
+          currentIndex += 1;
+          renderQuestion({ autoRead: true });
+        }
+      } else if (el.handsFreeText) {
+        el.handsFreeText.textContent = `Hands-Free: Moving to Question ${currentIndex + 2} in ${remaining}s…`;
+      }
+    }, 1000);
+  }
+
+  function speakWithBrowserTTS(text, voiceURI, rate, reqId, autoRecordIfHandsFree = false) {
     if (!("speechSynthesis" in window)) {
       setSpeakingUI("idle");
       showToast("Voice playback is not supported in this browser.");
@@ -555,7 +620,13 @@
         if (reqId !== speakRequestId) return;
         setSpeakingUI("speaking");
       };
-      utter.onend = utter.onerror = () => {
+      utter.onend = () => {
+        if (reqId !== speakRequestId) return;
+        activeUtterance = null;
+        setSpeakingUI("idle");
+        onQuestionSpeechFinished(autoRecordIfHandsFree);
+      };
+      utter.onerror = () => {
         if (reqId !== speakRequestId) return;
         activeUtterance = null;
         setSpeakingUI("idle");
@@ -570,13 +641,14 @@
     }
   }
 
-  async function speakText(text, overrideVoice = null, overrideRate = null) {
+  async function speakText(text, overrideVoice = null, overrideRate = null, opts = {}) {
     if (!text || !text.trim()) return;
     stopSpeaking();
     const reqId = ++speakRequestId;
+    const autoRecordIfHandsFree = Boolean(opts && opts.autoRecordIfHandsFree);
 
     const chosenVal = overrideVoice !== null ? overrideVoice : settings.voiceURI || "";
-    const rate = overrideRate !== null ? Number(overrideRate) : Number(settings.voiceRate) || 1.0;
+    const rate = overrideRate !== null ? Number(overrideRate) : Number(settings.voiceRate) || 1.05;
 
     const useServerTTS =
       serverVoices.length > 0 && (!chosenVal || chosenVal.startsWith("mac:"));
@@ -605,12 +677,15 @@
           if (reqId === speakRequestId) setSpeakingUI("speaking");
         };
         audio.onended = () => {
-          if (reqId === speakRequestId) stopSpeaking();
+          if (reqId === speakRequestId) {
+            stopSpeaking();
+            onQuestionSpeechFinished(autoRecordIfHandsFree);
+          }
         };
         audio.onerror = () => {
           if (reqId === speakRequestId) {
             stopSpeaking();
-            speakWithBrowserTTS(text, "", rate, reqId);
+            speakWithBrowserTTS(text, "", rate, reqId, autoRecordIfHandsFree);
           }
         };
 
@@ -622,7 +697,7 @@
       }
     }
 
-    speakWithBrowserTTS(text, chosenVal, rate, reqId);
+    speakWithBrowserTTS(text, chosenVal, rate, reqId, autoRecordIfHandsFree);
   }
 
   function stopSpeaking() {
@@ -981,6 +1056,7 @@
       renderSessionOverview();
       updateAttemptBadge();
       activateTab("feedback");
+      triggerHandsFreeAfterAnswer();
     }, 350);
   }
 
@@ -1242,9 +1318,23 @@
     };
   }
 
-  function highlightFillers(text) {
+  function highlightFillers(text, conceptResults = []) {
     if (!text) return '<span class="muted">No transcript captured.</span>';
     let safe = escapeHtml(text);
+    const conceptTerms = [];
+    (conceptResults || []).forEach((c) => {
+      if (c && c.hit && Array.isArray(c.terms)) {
+        c.terms.forEach((t) => {
+          const clean = String(t || "").trim();
+          if (clean.length >= 3) conceptTerms.push(clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        });
+      }
+    });
+    if (conceptTerms.length) {
+      const uniqueTerms = Array.from(new Set(conceptTerms)).sort((a, b) => b.length - a.length).slice(0, 24);
+      const conceptRe = new RegExp(`\\b(${uniqueTerms.join("|")})\\b`, "gi");
+      safe = safe.replace(conceptRe, '<span class="concept-mark">$1</span>');
+    }
     const combinedRegex = /\b(um+|uh+|umm+|uhh+|erm+|hmm+|you know|sort of|kind of|i mean|so yeah|basically|actually|literally)\b/gi;
     safe = safe.replace(combinedRegex, '<span class="filler-mark">$1</span>');
     return safe;
@@ -1421,9 +1511,10 @@
     }
 
     renderSessionOverview();
+    clearHandsFreeTimer();
 
     if (autoRead && settings.autoSpeak) {
-      speakText(questionSpeechText(q));
+      speakText(questionSpeechText(q), null, null, { autoRecordIfHandsFree: true });
     }
   }
 
@@ -1465,6 +1556,19 @@
     el.metricDurationNote.textContent = a.durationNote;
     el.metricWpm.textContent = `${a.wpm} WPM`;
     el.metricWpmNote.textContent = a.wpmNote;
+    if (el.paceGaugeMarker && el.paceGaugeBadge) {
+      const pct = Math.max(4, Math.min(96, ((a.wpm - 70) / 140) * 100));
+      el.paceGaugeMarker.style.left = `${pct}%`;
+      if (a.wpm === 0) {
+        el.paceGaugeBadge.textContent = "No speech detected";
+      } else if (a.wpm < 110) {
+        el.paceGaugeBadge.textContent = `${a.wpm} WPM · Slightly slow`;
+      } else if (a.wpm <= 155) {
+        el.paceGaugeBadge.textContent = `${a.wpm} WPM · Sweet Spot ✓`;
+      } else {
+        el.paceGaugeBadge.textContent = `${a.wpm} WPM · Slow down slightly`;
+      }
+    }
     el.metricFillers.textContent = String(a.totalFillers);
     el.metricFillersNote.textContent = a.fillersNote;
 
@@ -1496,7 +1600,7 @@
         '<span class="micro-note">Custom question — add comma-separated key points to track coverage.</span>';
     }
 
-    el.highlightedTranscript.innerHTML = highlightFillers(saved.transcript);
+    el.highlightedTranscript.innerHTML = highlightFillers(saved.transcript, a.conceptResults);
 
     if (saved.aiRubric) {
       renderRubricCard(saved.aiRubric);
@@ -1870,6 +1974,52 @@
       el.aiGenError.classList.remove("hidden");
     } finally {
       if (el.studyDocFileInput) el.studyDocFileInput.value = "";
+    }
+  }
+
+  async function handleFetchStudyUrl() {
+    const rawUrl = (el.studyUrlInput ? el.studyUrlInput.value : "").trim();
+    if (!rawUrl) {
+      el.aiGenError.textContent = "Paste a public GitHub .md or raw notes URL first.";
+      el.aiGenError.classList.remove("hidden");
+      return;
+    }
+    el.aiGenError.classList.add("hidden");
+    if (el.fetchStudyUrlBtn) {
+      el.fetchStudyUrlBtn.disabled = true;
+      el.fetchStudyUrlBtn.textContent = "Loading...";
+    }
+    try {
+      let data;
+      if (isStaticMode && window.SpeakReadyBrowserEngine) {
+        data = await window.SpeakReadyBrowserEngine.fetchStudyUrlInBrowser(rawUrl);
+      } else {
+        data = await apiPostJson("/api/fetch-study-url", { url: rawUrl });
+      }
+      if (!data.ok || !data.text) {
+        throw new Error(data.error || "Could not load notes from URL.");
+      }
+      if (el.aiTopicSubtopics) el.aiTopicSubtopics.value = data.text;
+      if (el.aiTopicInput && !el.aiTopicInput.value.trim()) {
+        el.aiTopicInput.value = data.title || "Loaded Study Notes";
+      }
+      if (el.aiTopicStrictDoc) el.aiTopicStrictDoc.checked = true;
+      userProfile.lastTopic = el.aiTopicInput ? el.aiTopicInput.value.trim() : userProfile.lastTopic;
+      userProfile.lastSubtopics = data.text;
+      persistUserProfile();
+      if (el.studyDocMeta) {
+        el.studyDocMeta.textContent = `✓ Loaded ${data.wordCount} words from link (strict doc mode enabled)`;
+        el.studyDocMeta.classList.remove("hidden");
+      }
+      showToast(`Loaded ${data.wordCount} words from link!`);
+    } catch (err) {
+      el.aiGenError.textContent = err.message || "Could not load study link.";
+      el.aiGenError.classList.remove("hidden");
+    } finally {
+      if (el.fetchStudyUrlBtn) {
+        el.fetchStudyUrlBtn.disabled = false;
+        el.fetchStudyUrlBtn.textContent = "🔗 Load Link";
+      }
     }
   }
 
@@ -2321,6 +2471,7 @@
     el.prepSeconds.value = String(settings.prepSeconds);
     el.targetSeconds.value = String(settings.targetSeconds);
     el.autoSpeakToggle.checked = Boolean(settings.autoSpeak);
+    if (el.handsFreeToggle) el.handsFreeToggle.checked = Boolean(settings.handsFree);
     el.aiProvider.value = settings.aiProvider || "agy";
     el.aiApiKey.value = settings.aiApiKey || "";
     if (el.aiBaseUrl) el.aiBaseUrl.value = settings.aiBaseUrl || "";
@@ -2376,8 +2527,52 @@
       showToast(labels[currentMode]);
     });
 
-    el.speakQuestionBtn.addEventListener("click", () => speakText(questionSpeechText(currentQuestion())));
-    el.stopSpeakBtn.addEventListener("click", stopSpeaking);
+    el.speakQuestionBtn.addEventListener("click", () =>
+      speakText(questionSpeechText(currentQuestion()), null, null, { autoRecordIfHandsFree: true })
+    );
+    el.stopSpeakBtn.addEventListener("click", () => {
+      clearHandsFreeTimer();
+      stopSpeaking();
+    });
+
+    if (el.handsFreeToggle) {
+      el.handsFreeToggle.addEventListener("change", (e) => {
+        settings.handsFree = e.target.checked;
+        persistSettings();
+        if (!settings.handsFree) {
+          clearHandsFreeTimer();
+          showToast("Hands-Free Flow turned off.");
+        } else {
+          if (!settings.autoSpeak) {
+            settings.autoSpeak = true;
+            el.autoSpeakToggle.checked = true;
+            persistSettings();
+          }
+          showToast("Hands-Free Flow ON: turn on Camera & Mic, and recording starts automatically after AI finishes asking!");
+        }
+      });
+    }
+    if (el.handsFreeStayBtn) {
+      el.handsFreeStayBtn.addEventListener("click", () => {
+        clearHandsFreeTimer();
+        showToast("Paused auto-advance — review your feedback anytime.");
+      });
+    }
+    if (el.handsFreeNextNowBtn) {
+      el.handsFreeNextNowBtn.addEventListener("click", () => {
+        clearHandsFreeTimer();
+        if (currentIndex < currentPack().questions.length - 1) {
+          currentIndex += 1;
+          renderQuestion({ autoRead: true });
+        }
+      });
+    }
+    if (el.handsFreeFollowUpBtn) {
+      el.handsFreeFollowUpBtn.addEventListener("click", () => {
+        clearHandsFreeTimer();
+        requestAiFollowUp();
+      });
+    }
 
     el.autoSpeakToggle.addEventListener("change", (e) => {
       settings.autoSpeak = e.target.checked;
@@ -2425,6 +2620,9 @@
     el.aiFollowUpBtn.addEventListener("click", requestAiFollowUp);
     el.aiCoachBtn.addEventListener("click", requestAiDeepCoach);
     if (el.hiringReportBtn) el.hiringReportBtn.addEventListener("click", generateHiringReport);
+    if (el.printReportBtn) {
+      el.printReportBtn.addEventListener("click", () => window.print());
+    }
     if (el.copyReportMdBtn) {
       el.copyReportMdBtn.addEventListener("click", async () => {
         if (!lastHiringReportMd) return;
@@ -2468,6 +2666,9 @@
     }
     if (el.studyDocFileInput) {
       el.studyDocFileInput.addEventListener("change", (e) => handleStudyDocUpload(e.target.files?.[0]));
+    }
+    if (el.fetchStudyUrlBtn) {
+      el.fetchStudyUrlBtn.addEventListener("click", handleFetchStudyUrl);
     }
     if (el.analyzeGapBtn) {
       el.analyzeGapBtn.addEventListener("click", analyzeResumeGap);

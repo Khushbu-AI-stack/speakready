@@ -375,9 +375,65 @@
     throw new Error(`Endpoint ${endpoint} is not supported in static browser mode.`);
   }
 
+  function normalizeStudyUrl(rawUrl) {
+    const trimmed = String(rawUrl || "").trim();
+    if (!/^https?:\/\//i.test(trimmed)) {
+      throw new Error("Please enter a valid https:// URL (e.g., a GitHub .md file link).");
+    }
+    const ghBlob = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+    if (ghBlob) {
+      return `https://raw.githubusercontent.com/${ghBlob[1]}/${ghBlob[2]}/${ghBlob[3]}`;
+    }
+    const ghTree = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/tree\/([^/]+)\/?(.*)$/i);
+    if (ghTree) {
+      const sub = ghTree[4] ? `${ghTree[4].replace(/\/+$/, "")}/README.md` : "README.md";
+      return `https://raw.githubusercontent.com/${ghTree[1]}/${ghTree[2]}/${ghTree[3]}/${sub}`;
+    }
+    return trimmed;
+  }
+
+  async function fetchStudyUrlInBrowser(rawUrl) {
+    const fetchUrl = normalizeStudyUrl(rawUrl);
+    let resp;
+    try {
+      resp = await fetch(fetchUrl);
+    } catch {
+      throw new Error("Could not fetch that URL from the browser (CORS blocked). Use a public GitHub .md / raw link or upload the file directly.");
+    }
+    if (!resp.ok) {
+      throw new Error(`Could not load link (HTTP ${resp.status}). Check that the file is public.`);
+    }
+    const rawText = (await resp.text()).trim();
+    const cleaned = rawText
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    if (cleaned.length < 40) {
+      throw new Error("The link did not contain enough readable study text.");
+    }
+    const parts = fetchUrl.split("/").filter(Boolean);
+    const tail = parts[parts.length - 1] || "study-notes.md";
+    const parent = parts.length >= 2 ? parts[parts.length - 2] : "";
+    const suggestedTitle =
+      /^readme\.md$/i.test(tail) && parent
+        ? parent.replace(/^\d+[-_]/, "").replace(/[-_]+/g, " ")
+        : tail.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+    return {
+      ok: true,
+      url: fetchUrl,
+      title: suggestedTitle.trim() || "Study Notes",
+      text: cleaned.slice(0, 14000),
+      wordCount: cleaned.split(/\s+/).length,
+    };
+  }
+
   window.SpeakReadyBrowserEngine = {
     loadLocalSessions,
     parseResumeInBrowser,
+    fetchStudyUrlInBrowser,
     handleStaticPost,
   };
 })();

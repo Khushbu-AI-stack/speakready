@@ -22,14 +22,17 @@ from collections import OrderedDict
 from datetime import datetime
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -776,6 +779,74 @@ class PracticeHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": str(exc)})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fetch-study-url":
+            try:
+                body = self._read_json()
+                raw_url = str(body.get("url") or "").strip()
+                parsed_url = urllib.parse.urlparse(raw_url)
+                if parsed_url.scheme not in ("http", "https") or not parsed_url.hostname:
+                    self._send_json(400, {"ok": False, "error": "Please enter a valid https:// URL."})
+                    return
+                host = parsed_url.hostname.lower()
+                if host in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+                    self._send_json(400, {"ok": False, "error": "Local/private URLs are not allowed."})
+                    return
+                try:
+                    addr_info = socket.getaddrinfo(host, None)
+                    for item in addr_info:
+                        ip_obj = ipaddress.ip_address(item[4][0])
+                        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+                            self._send_json(400, {"ok": False, "error": "Private network URLs are not allowed."})
+                            return
+                except socket.gaierror:
+                    pass
+
+                fetch_url = raw_url
+                gh_blob = re.match(r"^https?://github\.com/([^/]+)/([^/]+)/blob/(.+)$", raw_url, re.I)
+                gh_tree = re.match(r"^https?://github\.com/([^/]+)/([^/]+)/tree/([^/]+)/?(.*)$", raw_url, re.I)
+                if gh_blob:
+                    fetch_url = f"https://raw.githubusercontent.com/{gh_blob.group(1)}/{gh_blob.group(2)}/{gh_blob.group(3)}"
+                elif gh_tree:
+                    sub = f"{gh_tree.group(4).rstrip('/')}/README.md" if gh_tree.group(4) else "README.md"
+                    fetch_url = f"https://raw.githubusercontent.com/{gh_tree.group(1)}/{gh_tree.group(2)}/{gh_tree.group(3)}/{sub}"
+
+                req = urllib.request.Request(fetch_url, headers={"User-Agent": "SpeakReady/1.0"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    raw_text = resp.read(250_000).decode("utf-8", errors="replace").strip()
+
+                cleaned = re.sub(r"<script[\s\S]*?</script>", " ", raw_text, flags=re.I)
+                cleaned = re.sub(r"<style[\s\S]*?</style>", " ", cleaned, flags=re.I)
+                cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+                cleaned = re.sub(r"[ \t]+", " ", cleaned)
+                cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+                if len(cleaned) < 40:
+                    self._send_json(400, {"ok": False, "error": "Could not extract enough readable text from that URL."})
+                    return
+
+                parts = [p for p in urllib.parse.urlparse(fetch_url).path.split("/") if p]
+                tail = parts[-1] if parts else "study-notes.md"
+                parent = parts[-2] if len(parts) >= 2 else ""
+                if tail.lower() == "readme.md" and parent:
+                    title = re.sub(r"[-_]+", " ", re.sub(r"^\d+[-_]", "", parent)).strip()
+                else:
+                    title = re.sub(r"[-_]+", " ", re.sub(r"\.[^.]+$", "", tail)).strip()
+
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "url": fetch_url,
+                        "title": title or "Study Notes",
+                        "text": cleaned[:14000],
+                        "wordCount": len(cleaned.split()),
+                    },
+                )
+            except urllib.error.HTTPError as exc:
+                self._send_json(400, {"ok": False, "error": f"Could not load URL (HTTP {exc.code})."})
+            except Exception as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
             return
 
         if self.path == "/api/tts":

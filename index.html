@@ -215,10 +215,22 @@
               <input type="range" id="inlineVoiceRate" min="0.7" max="1.6" step="0.05" value="1.05" />
               <strong id="inlineVoiceRateVal">1.05x</strong>
             </label>
+            <label class="inline-toggle" title="Auto-start recording after AI finishes speaking, and offer auto-advance after you stop">
+              <input type="checkbox" id="handsFreeToggle" />
+              <span>Hands-Free</span>
+            </label>
             <label class="inline-toggle" title="Automatically read each new question aloud">
               <input type="checkbox" id="autoSpeakToggle" checked />
               <span>Auto-read</span>
             </label>
+          </div>
+          <div id="handsFreeBanner" class="handsfree-banner hidden">
+            <span id="handsFreeText">Next question in 4s…</span>
+            <div class="handsfree-actions">
+              <button type="button" id="handsFreeFollowUpBtn" class="btn btn-ai btn-xs">🤖 Follow-Up Instead</button>
+              <button type="button" id="handsFreeNextNowBtn" class="btn btn-primary btn-xs">Next Now →</button>
+              <button type="button" id="handsFreeStayBtn" class="btn btn-ghost btn-xs">Stay &amp; Review</button>
+            </div>
           </div>
         </div>
 
@@ -326,6 +338,24 @@
                   <span class="metric-label">Key Points</span>
                   <strong id="metricKeywords">0/0</strong>
                   <small id="metricStructureNote">Structure</small>
+                </div>
+              </div>
+
+              <div class="pace-gauge-card">
+                <div class="pace-gauge-header">
+                  <span>Speaking Pace Meter</span>
+                  <strong id="paceGaugeBadge">—</strong>
+                </div>
+                <div class="pace-gauge-track">
+                  <div class="pace-zone pace-slow">Slow</div>
+                  <div class="pace-zone pace-ideal">Sweet Spot (110–155 WPM)</div>
+                  <div class="pace-zone pace-fast">Fast</div>
+                  <div id="paceGaugeMarker" class="pace-gauge-marker" style="left:50%;"></div>
+                </div>
+                <div class="pace-gauge-legend">
+                  <span>70 WPM</span>
+                  <span>130 WPM</span>
+                  <span>200+ WPM</span>
                 </div>
               </div>
 
@@ -668,11 +698,19 @@
               <label for="studyDocFileInput" class="btn btn-secondary btn-sm" style="cursor:pointer;">📄 Upload Study Doc (.pdf / .md / .txt)</label>
               <input type="file" id="studyDocFileInput" accept=".pdf,.txt,.md,.markdown" class="hidden" />
             </div>
+            <div class="study-url-row">
+              <input
+                type="url"
+                id="studyUrlInput"
+                placeholder="Or paste any GitHub .md / notes URL (e.g., github.com/.../02-rag-from-scratch/README.md)"
+              />
+              <button type="button" id="fetchStudyUrlBtn" class="btn btn-secondary btn-sm">🔗 Load Link</button>
+            </div>
             <div id="studyDocMeta" class="micro-note hidden" style="margin-bottom:4px;color:var(--green);font-weight:600;"></div>
             <textarea
               id="aiTopicSubtopics"
               rows="4"
-              placeholder="Upload a study PDF/Markdown/TXT file above OR paste the exact notes/doc you just read — AI will quiz you directly from it..."
+              placeholder="Upload a study PDF/Markdown/TXT file above, load a GitHub link, OR paste the notes you just read..."
             ></textarea>
           </div>
 
@@ -759,6 +797,7 @@
         </div>
       </div>
       <div class="modal-footer">
+        <button class="btn btn-secondary" id="printReportBtn">🖨️ Print / Save PDF</button>
         <button class="btn btn-secondary" id="copyReportMdBtn">📋 Copy Markdown</button>
         <button class="btn btn-primary" data-close="hiringReportModal">Close</button>
       </div>
@@ -767,8 +806,8 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="questions.js?v=13"></script>
-  <script src="browser-engine.js?v=13"></script>
-  <script src="app.js?v=13"></script>
+  <script src="questions.js?v=14"></script>
+  <script src="browser-engine.js?v=14"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

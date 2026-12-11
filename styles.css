@@ -1605,3 +1605,126 @@ input[type="range"] {
   font-weight: 500;
   cursor: pointer;
 }
+.study-url-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.study-url-row input {
+  flex: 1;
+}
+.handsfree-banner {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid rgba(184, 90, 52, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.83rem;
+  color: var(--text);
+  font-weight: 600;
+}
+.handsfree-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pace-gauge-card {
+  margin: 12px 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+}
+.pace-gauge-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-soft);
+  margin-bottom: 8px;
+}
+.pace-gauge-header strong {
+  color: var(--accent);
+}
+.pace-gauge-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28% 42% 30%;
+  height: 22px;
+  border-radius: 999px;
+  overflow: visible;
+  border: 1px solid var(--border);
+}
+.pace-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.pace-slow {
+  background: rgba(196, 132, 34, 0.16);
+  color: #8c5a10;
+  border-radius: 999px 0 0 999px;
+}
+.pace-ideal {
+  background: rgba(46, 125, 91, 0.18);
+  color: #215d43;
+}
+.pace-fast {
+  background: rgba(194, 73, 59, 0.16);
+  color: #982f24;
+  border-radius: 0 999px 999px 0;
+}
+.pace-gauge-marker {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(44, 36, 30, 0.35);
+  transform: translate(-50%, -50%);
+  transition: left 0.35s ease;
+}
+.pace-gauge-legend {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 5px;
+}
+.concept-mark {
+  background: rgba(46, 125, 91, 0.16);
+  color: #1f5c41;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+@media print {
+  body > *:not(#hiringReportModal) {
+    display: none !important;
+  }
+  #hiringReportModal {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+  #hiringReportModal .modal-card {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+  }
+  #hiringReportModal .modal-footer,
+  #hiringReportModal .icon-close {
+    display: none !important;
+  }
+}
