@@ -189,6 +189,7 @@
 
     settingsModal: document.getElementById("settingsModal"),
     voiceSelect: document.getElementById("voiceSelect"),
+    inlineVoiceSelect: document.getElementById("inlineVoiceSelect"),
     testVoiceBtn: document.getElementById("testVoiceBtn"),
     voiceRate: document.getElementById("voiceRate"),
     voiceRateVal: document.getElementById("voiceRateVal"),
@@ -385,60 +386,79 @@
   // ---------------------------------------------------------------------------
   // Speech Synthesis & Local macOS TTS (AI Voice Asking Questions)
   // ---------------------------------------------------------------------------
+  const NOVELTY_VOICE_RE = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox)$/i;
+
   function populateVoiceDropdown() {
     el.voiceSelect.innerHTML = "";
+    if (el.inlineVoiceSelect) el.inlineVoiceSelect.innerHTML = "";
+
+    const addOption = (parent, value, label, selected) => {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      if (selected) opt.selected = true;
+      parent.appendChild(opt);
+    };
 
     if (serverVoices.length > 0) {
       const macGroup = document.createElement("optgroup");
       macGroup.label = "Studio Local Voices (Recommended)";
       serverVoices.forEach((v) => {
-        const opt = document.createElement("option");
-        opt.value = `mac:${v.id}`;
-        opt.textContent = v.label;
-        if (opt.value === settings.voiceURI) opt.selected = true;
-        macGroup.appendChild(opt);
+        const val = `mac:${v.id}`;
+        addOption(macGroup, val, v.label, val === settings.voiceURI);
+        if (el.inlineVoiceSelect) addOption(el.inlineVoiceSelect, val, v.label, val === settings.voiceURI);
       });
       el.voiceSelect.appendChild(macGroup);
 
-      // Default to first studio local voice if nothing chosen yet
       if (!settings.voiceURI) {
         settings.voiceURI = `mac:${serverVoices[0].id}`;
-        el.voiceSelect.value = settings.voiceURI;
       }
     }
 
-    const englishVoices = availableVoices.filter((v) => /^en/i.test(v.lang));
+    const englishVoices = availableVoices.filter(
+      (v) => /^en/i.test(v.lang) && !NOVELTY_VOICE_RE.test(v.name.trim())
+    );
     const sorted = (englishVoices.length ? englishVoices : availableVoices).slice().sort((a, b) => {
       const aIn = /en[-_]IN/i.test(a.lang) ? 0 : 1;
       const bIn = /en[-_]IN/i.test(b.lang) ? 0 : 1;
       if (aIn !== bIn) return aIn - bIn;
+      const aNat = /Natural|Neural|Online|Google|Neerja|Prabhat|Rishi|Veena|Isha|Tara/i.test(a.name) ? 0 : 1;
+      const bNat = /Natural|Neural|Online|Google|Neerja|Prabhat|Rishi|Veena|Isha|Tara/i.test(b.name) ? 0 : 1;
+      if (aNat !== bNat) return aNat - bNat;
       return a.name.localeCompare(b.name);
     });
     if (sorted.length > 0) {
       const browserGroup = document.createElement("optgroup");
-      browserGroup.label = "Browser Built-in Voices (Indian English first)";
+      browserGroup.label = "Browser Voices (Indian English first)";
       const preferred = pickPreferredBrowserVoice(sorted);
-      if (!settings.voiceURI && serverVoices.length === 0 && preferred) {
+      const savedClean = (settings.voiceURI || "").replace(/^browser:/, "");
+      const savedIsNovelty = NOVELTY_VOICE_RE.test(savedClean);
+      const savedMissing =
+        settings.voiceURI &&
+        !settings.voiceURI.startsWith("mac:") &&
+        !sorted.some((v) => v.voiceURI === savedClean || `browser:${v.voiceURI}` === settings.voiceURI);
+      if ((!settings.voiceURI || savedIsNovelty || savedMissing) && serverVoices.length === 0 && preferred) {
         settings.voiceURI = `browser:${preferred.voiceURI}`;
+        persistSettings();
       }
       sorted.forEach((v) => {
-        const opt = document.createElement("option");
-        opt.value = `browser:${v.voiceURI}`;
+        const val = `browser:${v.voiceURI}`;
         const isIndian = /en[-_]IN/i.test(v.lang);
-        opt.textContent = `${isIndian ? "🇮🇳 " : ""}${v.name} (${v.lang})`;
-        if (opt.value === settings.voiceURI || v.voiceURI === settings.voiceURI) {
-          opt.selected = true;
-        }
-        browserGroup.appendChild(opt);
+        const label = `${isIndian ? "🇮🇳 " : ""}${v.name} (${v.lang})`;
+        const isSel = val === settings.voiceURI || v.voiceURI === settings.voiceURI;
+        addOption(browserGroup, val, label, isSel);
+        if (el.inlineVoiceSelect) addOption(el.inlineVoiceSelect, val, label, isSel);
       });
       el.voiceSelect.appendChild(browserGroup);
     }
 
     if (el.voiceSelect.options.length === 0) {
-      const autoOpt = document.createElement("option");
-      autoOpt.value = "";
-      autoOpt.textContent = "Default English Voice";
-      el.voiceSelect.appendChild(autoOpt);
+      addOption(el.voiceSelect, "", "Default English Voice", true);
+      if (el.inlineVoiceSelect) addOption(el.inlineVoiceSelect, "", "Default English Voice", true);
+    }
+    if (settings.voiceURI) {
+      el.voiceSelect.value = settings.voiceURI;
+      if (el.inlineVoiceSelect) el.inlineVoiceSelect.value = settings.voiceURI;
     }
   }
 
@@ -483,10 +503,11 @@
   function pickPreferredBrowserVoice(voices = availableVoices) {
     if (!voices || !voices.length) return null;
     return (
-      voices.find((v) => /en[-_]IN/i.test(v.lang) && /Rishi|Veena|Tara|Aman|Isha|Sangeeta|Neerja|Prabhat|Google/i.test(v.name)) ||
+      voices.find((v) => /en[-_]IN/i.test(v.lang) && /Natural|Neural|Online|Neerja|Prabhat|Google/i.test(v.name)) ||
+      voices.find((v) => /en[-_]IN/i.test(v.lang) && /Rishi|Veena|Tara|Aman|Isha|Sangeeta/i.test(v.name)) ||
       voices.find((v) => /en[-_]IN/i.test(v.lang)) ||
-      voices.find((v) => /en[-_](GB|US)/i.test(v.lang) && /Google|Samantha|Daniel/i.test(v.name)) ||
-      voices.find((v) => /^en/i.test(v.lang)) ||
+      voices.find((v) => /en[-_](GB|US)/i.test(v.lang) && /Natural|Neural|Online|Google|Samantha|Daniel/i.test(v.name)) ||
+      voices.find((v) => /^en/i.test(v.lang) && !NOVELTY_VOICE_RE.test(v.name.trim())) ||
       voices[0]
     );
   }
@@ -2473,6 +2494,15 @@
 
     const formatRateLabel = (val) => `${Number(val).toFixed(2).replace(/0$/, "")}x`;
 
+    if (el.inlineVoiceSelect) {
+      el.inlineVoiceSelect.addEventListener("change", () => {
+        settings.voiceURI = el.inlineVoiceSelect.value;
+        el.voiceSelect.value = settings.voiceURI;
+        persistSettings();
+        speakText(currentQuestion().text);
+      });
+    }
+
     if (el.inlineVoiceRate) {
       el.inlineVoiceRate.addEventListener("input", () => {
         const rate = Number(el.inlineVoiceRate.value);
@@ -2512,6 +2542,7 @@
 
     el.saveSettingsBtn.addEventListener("click", () => {
       settings.voiceURI = el.voiceSelect.value;
+      if (el.inlineVoiceSelect) el.inlineVoiceSelect.value = settings.voiceURI;
       settings.voiceRate = Number(el.voiceRate.value);
       if (el.inlineVoiceRate) el.inlineVoiceRate.value = settings.voiceRate;
       if (el.inlineVoiceRateVal) el.inlineVoiceRateVal.textContent = formatRateLabel(settings.voiceRate);

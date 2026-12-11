@@ -1594,3 +1594,14 @@ input[type="range"] {
   font-size: 0.76rem;
   color: var(--accent);
 }
+.inline-voice-select {
+  max-width: 195px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+}
