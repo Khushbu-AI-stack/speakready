@@ -67,10 +67,12 @@ HOST = os.environ.get("SPEAKREADY_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8765"))
 
 PREFERRED_MAC_VOICES = [
+    ("Rishi", "🇮🇳 Rishi (English - India)"),
+    ("Veena", "🇮🇳 Veena (English - India)"),
+    ("Tara", "🇮🇳 Tara (English - India)"),
+    ("Aman", "🇮🇳 Aman (English - India)"),
+    ("Isha", "🇮🇳 Isha (English - India)"),
     ("Samantha", "Samantha (English - US)"),
-    ("Tara", "Tara (English - India)"),
-    ("Rishi", "Rishi (English - India)"),
-    ("Aman", "Aman (English - India)"),
     ("Daniel", "Daniel (English - UK)"),
     ("Karen", "Karen (English - Australia)"),
     ("Moira", "Moira (English - Ireland)"),

@@ -22,7 +22,7 @@
 
   const defaultSettings = {
     voiceURI: "",
-    voiceRate: 1.0,
+    voiceRate: 0.92,
     prepSeconds: 10,
     targetSeconds: 60,
     autoSpeak: true,
@@ -402,14 +402,24 @@
     }
 
     const englishVoices = availableVoices.filter((v) => /^en/i.test(v.lang));
-    const list = englishVoices.length ? englishVoices : availableVoices;
-    if (list.length > 0) {
+    const sorted = (englishVoices.length ? englishVoices : availableVoices).slice().sort((a, b) => {
+      const aIn = /en[-_]IN/i.test(a.lang) ? 0 : 1;
+      const bIn = /en[-_]IN/i.test(b.lang) ? 0 : 1;
+      if (aIn !== bIn) return aIn - bIn;
+      return a.name.localeCompare(b.name);
+    });
+    if (sorted.length > 0) {
       const browserGroup = document.createElement("optgroup");
-      browserGroup.label = "Browser Built-in Voices";
-      list.forEach((v) => {
+      browserGroup.label = "Browser Built-in Voices (Indian English first)";
+      const preferred = pickPreferredBrowserVoice(sorted);
+      if (!settings.voiceURI && serverVoices.length === 0 && preferred) {
+        settings.voiceURI = `browser:${preferred.voiceURI}`;
+      }
+      sorted.forEach((v) => {
         const opt = document.createElement("option");
         opt.value = `browser:${v.voiceURI}`;
-        opt.textContent = `${v.name} (${v.lang})`;
+        const isIndian = /en[-_]IN/i.test(v.lang);
+        opt.textContent = `${isIndian ? "🇮🇳 " : ""}${v.name} (${v.lang})`;
         if (opt.value === settings.voiceURI || v.voiceURI === settings.voiceURI) {
           opt.selected = true;
         }
@@ -464,6 +474,17 @@
     }
   }
 
+  function pickPreferredBrowserVoice(voices = availableVoices) {
+    if (!voices || !voices.length) return null;
+    return (
+      voices.find((v) => /en[-_]IN/i.test(v.lang) && /Rishi|Veena|Tara|Aman|Isha|Sangeeta|Neerja|Prabhat|Google/i.test(v.name)) ||
+      voices.find((v) => /en[-_]IN/i.test(v.lang)) ||
+      voices.find((v) => /en[-_](GB|US)/i.test(v.lang) && /Google|Samantha|Daniel/i.test(v.name)) ||
+      voices.find((v) => /^en/i.test(v.lang)) ||
+      voices[0]
+    );
+  }
+
   function speakWithBrowserTTS(text, voiceURI, rate, reqId) {
     if (!("speechSynthesis" in window)) {
       setSpeakingUI("idle");
@@ -481,20 +502,26 @@
 
     const run = () => {
       if (reqId !== speakRequestId) return;
+      if (!availableVoices.length) {
+        availableVoices = window.speechSynthesis.getVoices() || [];
+      }
       const utter = new SpeechSynthesisUtterance(text);
       activeUtterance = utter;
-      utter.lang = "en-US";
-      utter.rate = Number(rate) || 1.0;
+      utter.rate = Number(rate) || 0.92;
 
       const cleanURI = (voiceURI || "").replace(/^browser:/, "");
+      let chosen = null;
       if (cleanURI) {
-        const chosen = availableVoices.find((v) => v.voiceURI === cleanURI);
-        if (chosen) utter.voice = chosen;
+        chosen = availableVoices.find((v) => v.voiceURI === cleanURI) || null;
+      }
+      if (!chosen) {
+        chosen = pickPreferredBrowserVoice(availableVoices);
+      }
+      if (chosen) {
+        utter.voice = chosen;
+        utter.lang = chosen.lang || "en-IN";
       } else {
-        const preferred = availableVoices.find(
-          (v) => /en-IN|en-US|en-GB/i.test(v.lang) && /Samantha|Daniel|Google|Rishi|Tara|Veena/i.test(v.name)
-        );
-        if (preferred) utter.voice = preferred;
+        utter.lang = "en-IN";
       }
 
       utter.onstart = () => {
